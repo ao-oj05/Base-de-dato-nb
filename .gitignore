@@ -1,0 +1,13 @@
+# Dataset masivo (500,000 docs = ~655 MB — se regenera con synthetic_data_generator.py)
+orders.json
+*.jsonl
+
+# Python cache y entornos virtuales
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Docker / OS
+.DS_Store
+Thumbs.db

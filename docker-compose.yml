@@ -1,0 +1,185 @@
+# =============================================================================
+# BENCHMARK: MongoDB vs PostgreSQL JSONB — Medición bajo contención CPU/Memoria
+# IT2iD Bases de Datos en la Nube
+#
+# Perfiles de recursos (cgroups v2):
+#   PROFILE_A_BASELINE : 4 CPUs / 4096 MB
+#   PROFILE_B_MEDIUM   : 2 CPUs / 2048 MB
+#   PROFILE_C_SEVERE   : 1 CPU  / 1024 MB
+#
+# Uso:
+#   docker-compose --profile baseline up -d
+#   docker-compose --profile medium  up -d
+#   docker-compose --profile severe  up -d
+# =============================================================================
+
+x-mongo-base: &mongo-base
+  image: mongo:latest
+  container_name: benchmark_mongo
+  restart: unless-stopped
+  environment:
+    MONGO_INITDB_DATABASE: benchmark
+  ports:
+    - "27017:27017"
+  volumes:
+    - mongo_data:/data/db
+  healthcheck:
+    test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+    interval: 10s
+    timeout: 5s
+    retries: 5
+    start_period: 30s
+
+x-postgres-base: &postgres-base
+  image: postgres:16-alpine
+  container_name: benchmark_postgres
+  restart: unless-stopped
+  environment:
+    POSTGRES_DB: benchmark
+    POSTGRES_USER: benchuser
+    POSTGRES_PASSWORD: benchpass
+    # Ajustes de rendimiento para JSONB
+    POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+  ports:
+    - "5435:5432"
+  volumes:
+    - postgres_data:/var/lib/postgresql/data
+    - ./init_postgres.sql:/docker-entrypoint-initdb.d/init.sql
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U benchuser -d benchmark"]
+    interval: 10s
+    timeout: 5s
+    retries: 5
+    start_period: 30s
+
+services:
+
+  # ===========================================================================
+  # PROFILE A — BASELINE (4 CPUs / 4096 MB) — Sin contención
+  # ===========================================================================
+  mongo_baseline:
+    <<: *mongo-base
+    profiles: ["baseline"]
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          memory: 4096M
+
+  postgres_baseline:
+    <<: *postgres-base
+    profiles: ["baseline"]
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          memory: 4096M
+
+  # ===========================================================================
+  # PROFILE B — MEDIUM (2 CPUs / 2048 MB) — Contención media
+  # ===========================================================================
+  mongo_medium:
+    <<: *mongo-base
+    profiles: ["medium"]
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2048M
+
+  postgres_medium:
+    <<: *postgres-base
+    profiles: ["medium"]
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2048M
+
+  # ===========================================================================
+  # PROFILE C — SEVERE (1 CPU / 1024 MB) — Throttling activo
+  # ===========================================================================
+  mongo_severe:
+    <<: *mongo-base
+    profiles: ["severe"]
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1024M
+
+  postgres_severe:
+    <<: *postgres-base
+    profiles: ["severe"]
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1024M
+
+  # ===========================================================================
+  # TELEMETRÍA — Siempre activa (sin perfil = siempre levanta)
+  # ===========================================================================
+
+  # cAdvisor: métricas de contenedor (cgroups v2)
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:latest
+    container_name: benchmark_cadvisor
+    restart: unless-stopped
+    privileged: true
+    ports:
+      - "8080:8080"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    devices:
+      - /dev/kmsg
+    command:
+      - "--housekeeping_interval=1s"
+      - "--docker_only=true"
+      - "--store_container_labels=false"
+
+  # Prometheus: scraping y almacenamiento de métricas
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: benchmark_prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+      - "--storage.tsdb.retention.time=7d"
+    depends_on:
+      - cadvisor
+      - node_exporter
+
+  # Node Exporter: métricas del host (I/O, disco, swap)
+  node_exporter:
+    image: prom/node-exporter:latest
+    container_name: benchmark_node_exporter
+    restart: unless-stopped
+    ports:
+      - "9100:9100"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - "--path.procfs=/host/proc"
+      - "--path.rootfs=/rootfs"
+      - "--path.sysfs=/host/sys"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)"
+
+volumes:
+  mongo_data:
+  postgres_data:
+  prometheus_data:
+
