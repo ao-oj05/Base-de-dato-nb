@@ -99,9 +99,9 @@ def load_data(csv_path: str) -> pd.DataFrame:
 # =============================================================================
 
 def plot_p99_vs_concurrency(df: pd.DataFrame, output_dir: Path):
-    """Latencia P99 vs nivel de concurrencia, por motor y perfil."""
+    """Latencia P99 (mediana + rango min-max) vs nivel de concurrencia, por motor y perfil."""
     fig, axes = plt.subplots(1, 3, figsize=(18, 6), sharey=False)
-    fig.suptitle("P99 Latency vs Concurrencia\nMongoDB vs PostgreSQL JSONB",
+    fig.suptitle("P99 Latency vs Concurrencia (Mediana y Rango)\nMongoDB vs PostgreSQL JSONB",
                  fontsize=16, fontweight="bold", y=1.02)
 
     profiles = ["baseline", "medium", "severe"]
@@ -113,19 +113,32 @@ def plot_p99_vs_concurrency(df: pd.DataFrame, output_dir: Path):
             engine_data = subset[subset["engine"] == engine]
             if engine_data.empty:
                 continue
-            agg = engine_data.groupby("concurrency")["latency_p99_ms"].agg(["mean", "std"]).reset_index()
+            agg = engine_data.groupby("concurrency")["latency_p99_ms"].agg(
+                med="median", q25=lambda x: np.percentile(x, 25), q75=lambda x: np.percentile(x, 75)
+            ).reset_index()
+            yerr_low = np.maximum(0, agg["med"] - agg["q25"])
+            yerr_high = np.maximum(0, agg["q75"] - agg["med"])
             ax.errorbar(
-                agg["concurrency"], agg["mean"],
-                yerr=agg["std"].fillna(0),
+                agg["concurrency"], agg["med"],
+                yerr=[yerr_low, yerr_high],
                 marker="o", linewidth=2, markersize=8,
                 color=color, label=engine.capitalize(),
                 capsize=5, elinewidth=1.5
             )
+            # Anotar eventos OOM en PostgreSQL c=50
+            if engine == "postgresql":
+                oom_50 = engine_data[(engine_data["concurrency"] == 50) & (engine_data["status"] == "oom_killed")]
+                if not oom_50.empty:
+                    y_val = agg.loc[agg["concurrency"] == 50, "med"].values[0]
+                    ax.annotate("OOM (Q1 c=50)", xy=(50, y_val), xytext=(32, y_val + 15000),
+                                arrowprops=dict(arrowstyle="->", color="#dc2626", lw=1.2),
+                                fontsize=8.5, fontweight="bold", color="#dc2626")
 
         ax.set_title(title, fontsize=12, fontweight="bold")
         ax.set_xlabel("Concurrencia (clientes)", fontsize=11)
         ax.set_ylabel("Latencia P99 (ms)", fontsize=11)
         ax.set_xticks([1, 10, 50])
+        ax.set_ylim(bottom=0)
         ax.legend(fontsize=10)
         ax.grid(True, alpha=0.5)
 
@@ -178,39 +191,38 @@ def plot_throttling_vs_qps(df: pd.DataFrame, output_dir: Path):
 # =============================================================================
 
 def plot_rss_curve(df: pd.DataFrame, output_dir: Path):
-    """Barras agrupadas: RSS máximo por motor, perfil y query."""
+    """Curva de RSS máximo por concurrencia, motor, perfil y query."""
     fig, axes = plt.subplots(1, 2, figsize=(16, 7))
-    fig.suptitle("Huella de Memoria (RSS Máximo)\nMongoDB vs PostgreSQL JSONB por Query y Perfil",
+    fig.suptitle("Curva de Huella de Memoria (RSS Máximo vs Concurrencia)\nMongoDB vs PostgreSQL JSONB por Query y Perfil",
                  fontsize=15, fontweight="bold")
 
     profile_col = "profile_short" if "profile_short" in df.columns else "profile"
     queries = df["query_base"].unique() if "query_base" in df.columns else ["Q1", "Q2"]
+    linestyles = {"baseline": "-", "medium": "--", "severe": ":"}
+    markers = {"baseline": "o", "medium": "s", "severe": "^"}
 
     for ax, query in zip(axes, sorted(queries)):
         q_df = df[df["query_base"] == query] if "query_base" in df.columns else df
-        pivot = q_df.groupby([profile_col, "engine"])["max_rss_mb"].mean().unstack(level="engine")
-
-        if pivot.empty:
-            ax.set_title(f"Sin datos para {query}")
-            continue
-
-        x = np.arange(len(pivot.index))
-        width = 0.35
-        engines_present = [e for e in ["mongodb", "postgresql"] if e in pivot.columns]
-
-        for i, engine in enumerate(engines_present):
-            offset = (i - len(engines_present) / 2 + 0.5) * width
-            bars = ax.bar(x + offset, pivot[engine], width,
-                          label=engine.capitalize(), color=COLORS[engine], alpha=0.85)
-            ax.bar_label(bars, fmt="%.0f MB", padding=3, fontsize=8)
+        for engine, color in COLORS.items():
+            for profile in ["baseline", "medium", "severe"]:
+                sub = q_df[(q_df["engine"] == engine) & (q_df[profile_col] == profile)]
+                if sub.empty:
+                    continue
+                agg = sub.groupby("concurrency")["max_rss_mb"].mean().reset_index()
+                ax.plot(
+                    agg["concurrency"], agg["max_rss_mb"],
+                    color=color, linestyle=linestyles[profile], marker=markers[profile],
+                    linewidth=2, markersize=7,
+                    label=f"{engine.capitalize()} – {profile.capitalize()}"
+                )
 
         ax.set_title(QUERY_LABELS.get(query, query), fontsize=12, fontweight="bold")
-        ax.set_xticks(x)
-        ax.set_xticklabels([p.capitalize() for p in pivot.index], fontsize=10)
-        ax.set_xlabel("Perfil de recursos", fontsize=11)
+        ax.set_xticks([1, 10, 50])
+        ax.set_xlabel("Concurrencia (clientes)", fontsize=11)
         ax.set_ylabel("RSS Máximo (MB)", fontsize=11)
-        ax.legend(fontsize=10)
-        ax.grid(True, axis="y", alpha=0.4)
+        ax.set_ylim(bottom=0)
+        ax.legend(fontsize=8.5, ncol=2)
+        ax.grid(True, alpha=0.4)
 
     plt.tight_layout()
     path = output_dir / "03_rss_memory_curve.png"
@@ -266,7 +278,7 @@ def plot_heatmap_p95(df: pd.DataFrame, output_dir: Path):
 # =============================================================================
 
 def plot_disk_spill(df: pd.DataFrame, output_dir: Path):
-    """Visualiza escenarios donde se detectó volcado a disco (disk_spill = True)."""
+    """Visualiza escenarios donde se registró disk_spill = True (barras agrupadas con etiquetas)."""
     if "disk_spill" not in df.columns:
         return None
 
@@ -274,24 +286,29 @@ def plot_disk_spill(df: pd.DataFrame, output_dir: Path):
     spill_df["disk_spill_int"] = spill_df["disk_spill"].astype(int)
     profile_col = "profile_short" if "profile_short" in df.columns else "profile"
 
-    fig, ax = plt.subplots(figsize=(12, 6))
-    fig.suptitle("Detección de Volcado a Disco (Disk Spill)\nQ2 — Estrés de Buffer bajo contención de memoria",
+    agg = spill_df.groupby([profile_col, "concurrency", "engine"])["disk_spill_int"].mean().unstack(level="engine").fillna(0) * 100
+    profile_order = ["baseline", "medium", "severe"]
+    ordered_idx = [(p, c) for p in profile_order for c in [1, 10, 50] if (p, c) in agg.index]
+    agg = agg.reindex(ordered_idx)
+    labels = [f"{p.capitalize()}\nc={c}" for p, c in agg.index]
+
+    fig, ax = plt.subplots(figsize=(13, 6))
+    fig.suptitle("Detección de Eventos disk_spill por Escenario (Todas las Queries)\nMongoDB vs PostgreSQL JSONB",
                  fontsize=14, fontweight="bold")
 
-    for engine, color in COLORS.items():
-        engine_df = spill_df[spill_df["engine"] == engine]
-        if engine_df.empty:
-            continue
-        agg = engine_df.groupby([profile_col, "concurrency"])["disk_spill_int"].mean().reset_index()
-        agg["label"] = agg[profile_col] + "_c" + agg["concurrency"].astype(str)
-        ax.bar(
-            range(len(agg)), agg["disk_spill_int"] * 100,
-            label=engine.capitalize(), color=color, alpha=0.7, width=0.4
-        )
+    x = np.arange(len(labels))
+    width = 0.36
+    engines_present = [e for e in ["mongodb", "postgresql"] if e in agg.columns]
+    for i, engine in enumerate(engines_present):
+        offset = (i - len(engines_present) / 2 + 0.5) * width
+        bars = ax.bar(x + offset, agg[engine], width, label=engine.capitalize(), color=COLORS[engine], alpha=0.85)
+        ax.bar_label(bars, fmt="%.0f%%", padding=2, fontsize=8)
 
-    ax.set_ylabel("% de runs con disk spill", fontsize=11)
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels, fontsize=9.5)
+    ax.set_ylabel("% de runs con disk_spill = True", fontsize=11)
     ax.set_xlabel("Escenario (perfil × concurrencia)", fontsize=11)
-    ax.set_ylim(0, 110)
+    ax.set_ylim(0, 115)
     ax.axhline(y=50, color="red", linestyle="--", alpha=0.6, label="50% umbral")
     ax.legend(fontsize=10)
     ax.grid(True, axis="y", alpha=0.4)

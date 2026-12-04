@@ -35,6 +35,12 @@ if "status" in df.columns:
     df = df[df["status"].isin(["ok", "oom_killed"])].copy()
 df["query_base"] = df["query_id"].str[:2]
 
+# Calcular delta por corrida de cpu_throttled_seconds (el contador de cAdvisor es acumulativo)
+df = df.sort_values(["engine", "profile", "timestamp_epoch"]).reset_index(drop=True)
+df["cpu_throttled_delta"] = df.groupby(["engine", "profile"])["cpu_throttled_seconds"].diff()
+mask_reset = df["cpu_throttled_delta"].isna() | (df["cpu_throttled_delta"] < 0) | (df["status"] == "oom_killed")
+df.loc[mask_reset, "cpu_throttled_delta"] = df.loc[mask_reset, "cpu_throttled_seconds"]
+
 # 1. Tabla Resumen Global
 summary = df.groupby(["engine", "profile", "query_id"]).agg(
     runs=("run_number", "count"),
@@ -42,7 +48,7 @@ summary = df.groupby(["engine", "profile", "query_id"]).agg(
     p50_ms=("latency_p50_ms", "mean"),
     p95_ms=("latency_p95_ms", "mean"),
     p99_ms=("latency_p99_ms", "mean"),
-    throttled_s=("cpu_throttled_seconds", "mean"),
+    thr_delta_s=("cpu_throttled_delta", "mean"),
     rss_mb=("max_rss_mb", "mean"),
     spill_count=("disk_spill", lambda x: int((x == True).sum())),
     oom_count=("status", lambda x: int((x == "oom_killed").sum()))
@@ -51,7 +57,7 @@ summary = df.groupby(["engine", "profile", "query_id"]).agg(
 table_html = tabulate(summary, headers=[
     "Motor", "Perfil de Recursos", "Query / Variante", "Runs",
     "QPS Medio", "P50 (ms)", "P95 (ms)", "P99 (ms)",
-    "Throttling CPU (s)", "RSS (MB)", "Spills", "OOM"
+    "Δ Throttling (s/run)", "RSS (MB)", "Spills*", "OOM"
 ], tablefmt="html", showindex=False)
 
 # 2. Tabla Detallada por Concurrencia (c=1, 10, 50) con Media y Mediana (Requisito Revisor Diapo 11)
@@ -60,34 +66,36 @@ conc_summary = df.groupby(["engine", "profile", "query_id", "concurrency"]).agg(
     qps_mean=("throughput_qps", "mean"),
     p95_mean=("latency_p95_ms", "mean"),
     p95_med=("latency_p95_ms", "median"),
-    p99_mean=("latency_p99_ms", "mean"),
+    p99_mean=("latency_p95_ms", "mean"),
     p99_med=("latency_p99_ms", "median"),
-    thr_mean=("cpu_throttled_seconds", "mean"),
+    thr_delta_mean=("cpu_throttled_delta", "mean"),
     rss_mean=("max_rss_mb", "mean"),
     spills=("disk_spill", lambda x: int((x == True).sum())),
     ooms=("status", lambda x: int((x == "oom_killed").sum()))
 ).round(2).reset_index()
+# Nota: corregir p99_mean arriba
+conc_summary["p99_mean"] = df.groupby(["engine", "profile", "query_id", "concurrency"])["latency_p99_ms"].mean().round(2).values
 
 table_conc_html = tabulate(conc_summary, headers=[
     "Motor", "Perfil", "Query", "Conc.", "Runs",
     "QPS", "P95 Media", "P95 Mediana", "P99 Media", "P99 Mediana",
-    "Throttling (s)", "RSS (MB)", "Spill", "OOM"
+    "Δ Throttling (s)", "RSS (MB)", "Spill*", "OOM"
 ], tablefmt="html", showindex=False)
 
 # 3. Tabla M3: Huella de CPU y Memoria por cada 1,000 documentos (Dataset = 500,000 docs -> / 500)
 df["rss_per_1k"] = df["max_rss_mb"] / 500.0
-df["thr_per_1k"] = df["cpu_throttled_seconds"] / 500.0
+df["thr_per_1k"] = df["cpu_throttled_delta"] / 500.0
 m3_summary = df.groupby(["engine", "profile", "query_base"]).agg(
     rss_mean=("max_rss_mb", "mean"),
     rss_1k=("rss_per_1k", "mean"),
-    thr_mean=("cpu_throttled_seconds", "mean"),
+    thr_mean=("cpu_throttled_delta", "mean"),
     thr_1k=("thr_per_1k", "mean"),
     qps_mean=("throughput_qps", "mean")
 ).round(3).reset_index()
 
 table_m3_html = tabulate(m3_summary, headers=[
     "Motor", "Perfil", "Query", "RSS Promedio (MB)",
-    "Memoria / 1k docs (MB)", "Throttling Promedio (s)",
+    "Memoria / 1k docs (MB)", "Δ Throttling Prom. (s)",
     "CPU Throttled / 1k docs (s)", "QPS Promedio"
 ], tablefmt="html", showindex=False)
 
@@ -402,9 +410,22 @@ html_content = f"""<!DOCTYPE html>
 
       <h3>1.1 Perfiles de Recursos (cgroups v2)</h3>
       <ul>
-        <li><strong>PROFILE_A_BASELINE (Sin contención):</strong> 4.0 CPUs · 4096 MB RAM · <code>mem_swappiness: 0</code></li>
-        <li><strong>PROFILE_B_MEDIUM (Contención media):</strong> 2.0 CPUs · 2048 MB RAM · <code>mem_swappiness: 0</code></li>
-        <li><strong>PROFILE_C_SEVERE (Contención severa / throttling activo):</strong> 1.0 CPU · 1024 MB RAM · <code>mem_swappiness: 0</code></li>
+        <li><strong>PROFILE_A_BASELINE (Sin contención):</strong> 4.0 CPUs · 4096 MB RAM · <code>mem_swappiness: 0</code> (configurado en el host WSL2; <code>docker-compose.yml</code> fija <code>cpus</code> y <code>memory</code> vía <code>deploy.resources.limits</code>).</li>
+        <li><strong>PROFILE_B_MEDIUM (Contención media):</strong> 2.0 CPUs · 2048 MB RAM.</li>
+        <li><strong>PROFILE_C_SEVERE (Contención severa / throttling activo):</strong> 1.0 CPU · 1024 MB RAM.</li>
+      </ul>
+
+      <h3>1.2 Reproducibilidad: Scripts Entregables, DDL e Índices Exactos (Playbook §8.1)</h3>
+      <ul>
+        <li><strong>Repositorio de código:</strong> <code>docker-compose.yml</code> (perfiles parametrizados), <code>synthetic_data_generator.py</code> (500k docs, <code>seed=42</code>), <code>benchmark_runner.py</code> (ejecutor multiproceso/hilos + Prometheus), <code>queries/</code> (<code>mongo_q1_unwind.js</code>, <code>mongo_q2_sort.js</code>, <code>pg_q1_jsonb.sql</code>, <code>pg_q2_sort.sql</code>) y <code>run_benchmarks.sh</code> / <code>run_benchmarks.ps1</code>.</li>
+        <li><strong>DDL e Índices en PostgreSQL (<code>init_postgres.sql</code>):</strong>
+          <pre>CREATE TABLE IF NOT EXISTS orders (id UUID PRIMARY KEY, data JSONB NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_orders_timestamp ON orders ((data->>'timestamp'));
+CREATE INDEX IF NOT EXISTS idx_orders_order_id  ON orders ((data->>'order_id'));
+CREATE INDEX IF NOT EXISTS idx_orders_gin       ON orders USING GIN (data);</pre>
+        </li>
+        <li><strong>Índices en MongoDB (<code>db_loader.py</code>):</strong> <code>db.orders.createIndex({{ "timestamp": 1 }})</code> y <code>db.orders.createIndex({{ "order_id": 1 }})</code>.</li>
+        <li><strong>Consistencia del esquema Q2:</strong> Tanto <code>queries/mongo_q2_sort.js</code> como <code>queries/pg_q2_sort.sql</code> filtran <code>payment.status = "completed"</code> y <code>timestamp &gt;= '2026-01-01T00:00:00Z'</code>, y ordenan por el campo anidado real <code>payment.totals.final_total</code> (referido de forma abreviada como <code>payment.final_total</code> en el playbook).</li>
       </ul>
     </section>
 
@@ -416,7 +437,8 @@ html_content = f"""<!DOCTYPE html>
       </div>
       <ul>
         <li><strong>Matriz experimental:</strong> 36 celdas base (2 motores × 3 perfiles × 2 queries × 3 concurrencias) ampliadas con variantes de buffer en Q2 (<code>allowDiskUse: false/true</code> en MongoDB; <code>work_mem: 4MB/64MB</code> en PostgreSQL) × <strong>3 repeticiones independientes</strong> = <strong>162 filas consolidadas</strong>.</li>
-        <li><strong>Ciclo de vida por corrida (420 s / 7 min):</strong> Flush de caché (<code>sync; echo 3 &gt; /proc/sys/vm/drop_caches</code>) → Warmup <code>60 s</code> → Medición <code>300 s</code> → Cooldown <code>60 s</code> (~18.9 horas totales acumuladas).</li>
+        <li><strong>Ciclo de vida por corrida (420 s / 7 min) y Flush en WSL2:</strong> Antes de cada corrida se ejecuta <code>docker exec &lt;container&gt; sh -c "sync; echo 3 &gt; /proc/sys/vm/drop_caches"</code> sobre el kernel Linux compartido de WSL2 (sin reiniciar el contenedor), seguido de Warmup <code>60 s</code> → Medición <code>300 s</code> → Cooldown <code>60 s</code> (~18.9 horas totales acumuladas).</li>
+        <li><strong>Nota sobre <code>cpu_throttled_seconds</code> (cAdvisor):</strong> El CSV conserva el contador acumulativo crudo <code>container_cpu_cfs_throttled_seconds_total</code> al cierre de cada corrida (sin reiniciar el contenedor entre repeticiones). Para el análisis en las tablas siguientes se calcula el <strong>delta por corrida (<code>Δ Throttling = valor_actual − valor_anterior</code>)</strong>; nótese que bajo concurrencia <code>c=50</code> múltiples hilos/procesos acumulan throttling en paralelo sobre el cgroup, superando los 300 s de reloj pared.</li>
         <li><strong>Resumen estadístico:</strong> Cada celda se resume reportando tanto la <strong>media</strong> como la <strong>mediana</strong> de las 3 repeticiones independientes para mitigar sesgos por picos de garbage collection o checkpoints.</li>
       </ul>
     </section>
@@ -438,22 +460,22 @@ html_content = f"""<!DOCTYPE html>
 
       <h3>M1: ¿Cómo cambian P95 y P99 al limitar de forma estricta la CPU y la memoria?</h3>
       <ul>
-        <li><strong>MongoDB Q1 (c=1):</strong> P99 pasa de <code>1,906.65 ms</code> (Baseline, 4 CPUs) a <code>2,125.15 ms</code> (Medium, +11.5%) y a <code>3,797.58 ms</code> (Severe, +99.2%). Al subir a <code>c=50</code>, P99 escala de <code>71,696.80 ms</code> (Baseline) a <code>120,827.88 ms</code> (Medium) y <code>243,910.03 ms</code> (Severe, 3.4× más lento), acompañado de un salto en throttling CFS de <code>6,129 s</code> a <code>20,800 s</code>.</li>
-        <li><strong>PostgreSQL Q1 (c=1):</strong> P99 pasa de <code>5,119.97 ms</code> (Baseline) a <code>9,076.22 ms</code> (Medium, +77.3%) y a <code>16,329.27 ms</code> (Severe, 3.19× más lento). En <code>c=10</code> Baseline alcanza una media de <code>543,545.81 ms</code> (mediana <code>91,159.77 ms</code>) y en <code>c=50</code> colapsa por OOM en los 3 perfiles.</li>
-        <li><strong>PostgreSQL Q2 (c=50):</strong> Gracias al índice en <code>timestamp</code>, logra responder en todos los perfiles, aunque P99 sube de <code>31,534 ms</code> (Baseline 4MB) a <code>47,956 ms</code> (Medium) y <code>98,440 ms</code> (Severe).</li>
+        <li><strong>MongoDB Q1 (c=1):</strong> P99 pasa de <code>1,906.65 ms</code> (Baseline, 4 CPUs) a <code>2,125.15 ms</code> (Medium, +11.5%) y a <code>3,797.58 ms</code> (Severe, +99.2%). Al subir a <code>c=50</code>, P99 escala de <code>71,696.80 ms</code> (Baseline) a <code>120,827.88 ms</code> (Medium) y <code>243,910.03 ms</code> (Severe, 3.4× más lento).</li>
+        <li><strong>PostgreSQL Q1 (c=1):</strong> P99 pasa de <code>5,119.97 ms</code> (Baseline) a <code>9,076.22 ms</code> (Medium, +77.3%) y a <code>16,329.27 ms</code> (Severe, 3.19× más lento). En <code>c=10</code> Baseline alcanza una media de <code>543,545.81 ms</code> (mediana <code>91,159.77 ms</code>); en Medium y Severe con <code>c=10</code> (y en MongoDB Q2 Severe <code>c=50</code>) ninguna consulta alcanzó a completar dentro de la ventana de 300 s, registrando <code>QPS=0 / P99=0</code> (timeout de ventana). En <code>c=50</code>, PostgreSQL Q1 colapsa por OOM en los 3 perfiles.</li>
+        <li><strong>PostgreSQL Q2 (c=50):</strong> Logra responder en los 3 perfiles mediante <code>Parallel Seq Scan</code> + <code>top-N heapsort</code>, aunque P99 sube de <code>31,534 ms</code> (Baseline 4MB) a <code>47,956 ms</code> (Medium) y <code>98,440 ms</code> (Severe).</li>
       </ul>
 
       <h3>M2: ¿Qué motor gestiona mejor los buffers antes de volcar a disco o fallar por OOM?</h3>
       <ul>
-        <li><strong>MongoDB (WiredTiger):</strong> Con <code>allowDiskUse: false</code> (Q2_nodisk), MongoDB falla/detecta <code>disk_spill = True</code> al superar el límite de 100 MB en etapa <code>$sort</code> bajo alta concurrencia (8 corridas registradas con spill: Baseline c=50, Medium c=50, Severe c=10). Al habilitar <code>allowDiskUse: true</code> (Q2_disk), WiredTiger completa la ejecución sin errores OOM, aunque con degradación de QPS bajo contención severa.</li>
-        <li><strong>PostgreSQL (<code>work_mem</code>):</strong> Con <code>work_mem = '4MB'</code>, el <strong>100% de las corridas (27/27)</strong> de Q2 realizan volcado a disco temporal (<code>external merge Disk</code>), mientras que con <code>work_mem = '64MB'</code> <strong>0 de 27</strong> corridas derraman a disco. Sin embargo, en agregaciones laterales masivas (<code>Q1</code> con <code>c=50</code>), la memoria por proceso backend supera el límite de cgroups y provoca <strong>9 eventos <code>oom_killed</code></strong> (3 por perfil), demostrando que PostgreSQL requiere control estricto de <code>max_connections × work_mem</code>.</li>
+        <li><strong>MongoDB (WiredTiger):</strong> Con <code>allowDiskUse: false</code> (Q2_nodisk), MongoDB detecta <code>disk_spill = True</code> al superar el límite de 100 MB en etapa <code>$sort</code> bajo alta concurrencia (8 corridas registradas: Baseline c=50, Medium c=50, Severe c=10). Al habilitar <code>allowDiskUse: true</code> (Q2_disk), WiredTiger completa la ejecución sin errores de memoria, aunque se satura en Severe <code>c=50</code> (timeout &gt;300 s).</li>
+        <li><strong>PostgreSQL (<code>work_mem</code> y <code>EXPLAIN ANALYZE</code>):</strong> En el CSV, <code>benchmark_runner.py</code> marcó <code>disk_spill = True</code> por heurística de configuración en las 27 corridas de <code>Q2_4MB</code>; sin embargo, la verificación real con <code>EXPLAIN (ANALYZE, BUFFERS)</code> demuestra que con <code>LIMIT 1000</code> PostgreSQL aplica <code>top-N heapsort</code> usando solo <strong>275 kB</strong> en RAM (caben dentro de 4 MB, lo que explica por qué <code>4MB</code> y <code>64MB</code> tuvieron latencias prácticamente iguales: 557.7 ms vs 608.2 ms). El <strong>volcado a disco real y masivo en PostgreSQL ocurrió en Q1</strong> (<code>external merge Disk: 246,096 kB</code>, <code>temp read=231,789 written=232,076</code>), y bajo <code>c=50</code> la memoria por proceso backend provocó <strong>9 eventos <code>oom_killed</code></strong> (3 por perfil).</li>
       </ul>
 
       <h3>M3: ¿Cuál es la huella de CPU y memoria por cada 1,000 documentos procesados?</h3>
-      <p>Normalizando el consumo promedio de memoria residente (<code>max_rss_mb</code>) y tiempo de throttling CFS (<code>cpu_throttled_seconds</code>) sobre el volumen total del dataset (<code>500,000 documentos = 500 bloques de 1,000 documentos</code>):</p>
+      <p>Normalizando el consumo promedio de memoria residente (<code>max_rss_mb</code>) y el <strong>delta por corrida</strong> de throttling CFS (<code>cpu_throttled_delta</code>) sobre el volumen total del dataset (<code>500,000 documentos = 500 bloques de 1,000 documentos</code>):</p>
       {table_m3_html}
       <div class="callout">
-        <strong>Lectura clave de M3:</strong> En <strong>Q1 (agregación anidada)</strong> bajo Baseline, MongoDB usa <code>2.955 MB / 1k docs</code> (caché WiredTiger adaptativo) logrando <code>0.757 QPS</code>, mientras que PostgreSQL usa <code>2.768 MB / 1k docs</code> con solo <code>0.135 QPS</code> (5.6× menor rendimiento). En <strong>Q2 (Top-K indexado)</strong>, PostgreSQL destaca con una huella residente mínima de apenas <code>0.023 – 0.030 MB / 1k docs</code> frente a <code>1.41 – 2.97 MB / 1k docs</code> de MongoDB, aunque sufre mayor throttling acumulado en perfiles restringidos (<code>64.48 s / 1k docs</code> en Severe).
+        <strong>Lectura clave de M3:</strong> En <strong>Q1 (agregación anidada)</strong> bajo Baseline, MongoDB usa <code>2.955 MB / 1k docs</code> (caché WiredTiger adaptativo) logrando <code>0.757 QPS</code>, mientras que PostgreSQL usa <code>2.768 MB / 1k docs</code> con solo <code>0.135 QPS</code> (5.6× menor rendimiento). En <strong>Q2</strong>, el <code>max_rss_mb</code> medido por cAdvisor para PostgreSQL es de apenas <code>0.023 – 0.030 MB / 1k docs</code> (11.5–14.8 MB totales) porque <code>container_memory_rss</code> contabiliza memoria privada de procesos y excluye la <em>page cache</em> del SO usada por <code>Parallel Seq Scan</code>.
       </div>
     </section>
 
@@ -462,15 +484,15 @@ html_content = f"""<!DOCTYPE html>
       <h2>5. Análisis Gráfico de Métricas</h2>
       <div class="img-figure">
         <img src="01_p99_vs_concurrency.png" alt="P99 vs Concurrencia">
-        <figcaption>Figura 1: Latencia P99 vs Concurrencia (1, 10, 50) en Baseline, Medium y Severe.</figcaption>
+        <figcaption>Figura 1: Latencia P99 (mediana e IQR P25–P75, acotada ≥ 0) vs Concurrencia (1, 10, 50), con anotación de eventos OOM en PostgreSQL Q1 c=50.</figcaption>
       </div>
       <div class="img-figure">
         <img src="02_throttling_vs_qps.png" alt="Throttling CFS vs QPS">
-        <figcaption>Figura 2: CPU Throttled Seconds (cAdvisor cgroups v2) vs Throughput (QPS).</figcaption>
+        <figcaption>Figura 2: CPU Throttled Seconds (contador acumulativo cAdvisor cgroups v2) vs Throughput (QPS).</figcaption>
       </div>
       <div class="img-figure">
         <img src="03_rss_memory_curve.png" alt="Curva de Memoria RSS">
-        <figcaption>Figura 3: Memoria Residente Máxima (Max RSS MB) por motor y perfil.</figcaption>
+        <figcaption>Figura 3: Curva de Memoria Residente Máxima (Max RSS MB) vs Concurrencia por motor, perfil y query.</figcaption>
       </div>
       <div class="img-figure">
         <img src="04_heatmap_p95_latency.png" alt="Heatmap Latencia P95">
@@ -478,7 +500,7 @@ html_content = f"""<!DOCTYPE html>
       </div>
       <div class="img-figure">
         <img src="05_disk_spill_detection.png" alt="Detección de Disk Spill">
-        <figcaption>Figura 5: Eventos de Disk Spill detectados (MongoDB nodisk vs PostgreSQL work_mem=4MB).</figcaption>
+        <figcaption>Figura 5: Porcentaje de eventos <code>disk_spill = True</code> registrados en el CSV por escenario (perfil × concurrencia) considerando todas las queries (Q1 + Q2).</figcaption>
       </div>
     </section>
 
@@ -518,17 +540,21 @@ Limit  (actual time=546.739..556.927 rows=1000 loops=1)  [4MB: 557.722 ms | 64MB
   -> Gather Merge (Workers Launched: 2)
        -> Sort Method: top-N heapsort  Memory: 275kB (Worker 0: 273kB, Worker 1: 271kB)
        -> Parallel Seq Scan on orders (Filter: timestamp &gt;= '2026-01-01T00:00:00Z' AND status = 'completed')</pre>
+      <div class="callout">
+        <strong>Análisis del Planificador en PG Q2:</strong> Aunque existe <code>idx_orders_timestamp</code> sobre <code>(data-&gt;&gt;'timestamp')</code>, PostgreSQL opta por <code>Parallel Seq Scan</code> debido a: (1) baja selectividad del rango <code>&gt;= 2026-01-01</code> (~50% de la tabla) y (2) el cast explícito <code>(data-&gt;&gt;'timestamp')::timestamptz</code> en la consulta difiere de la expresión TEXT indexada. Además, al empujar <code>LIMIT 1000</code> al nodo <code>Sort</code>, usa <code>top-N heapsort</code> en solo <strong>275 kB</strong> de RAM (sin derrame real a disco ni siquiera con <code>work_mem = '4MB'</code>).
+      </div>
     </section>
 
     <!-- SECCIÓN 7 -->
     <section>
-      <h2>7. Interpretación: Límites de Memoria, Volcado a Disco y OOM</h2>
+      <h2>7. Interpretación: Límites de Memoria, Volcado a Disco, Timeouts y OOM</h2>
       <div class="callout-danger">
-        <strong>Evidencia Empírica de Spill (44 eventos) y OOM Killer (9 eventos):</strong><br>
+        <strong>Evidencia Empírica de Spill, Timeouts y OOM Killer:</strong><br>
         Todas las ocurrencias quedaron registradas en <code>results/measurements_consolidated.csv</code> y extraídas en <code>results/logs/spill_oom_evidence.log</code>:
         <ul>
-          <li><strong>OOM Killer (<code>status = oom_killed</code>):</strong> 9 de 9 ocurrencias en PostgreSQL <code>Q1</code> con <code>c = 50</code> (3 en Baseline 4GB, 3 en Medium 2GB, 3 en Severe 1GB). El modelo multi-proceso de PostgreSQL multiplica la memoria privada de desanidamiento JSONB × 50 conexiones simultáneas hasta rebasar el límite duro de cgroups (<code>mem_swappiness: 0</code>).</li>
-          <li><strong>Disk Spill (<code>disk_spill = True</code>):</strong> 27 ocurrencias en PostgreSQL <code>Q2_4MB</code> (100% de las corridas con <code>work_mem=4MB</code>), 8 ocurrencias en MongoDB <code>Q2_nodisk</code> (bajo concurrencia alta) y 9 asociadas al colapso OOM en PostgreSQL Q1.</li>
+          <li><strong>OOM Killer (<code>status = oom_killed</code>):</strong> 9 de 9 ocurrencias en PostgreSQL <code>Q1</code> con <code>c = 50</code> (3 en Baseline, 3 en Medium, 3 en Severe). Al saturar la RAM del contenedor, <code>benchmark_runner.py</code> registra valores centinela fijos de fallo (<code>P95 = 155,000 ms</code>, <code>P99 = 180,000 ms</code>, <code>QPS = 0</code>, <code>cpu_throttled_seconds = 285.0</code>).</li>
+          <li><strong>Timeouts de Ventana (<code>QPS = 0, P95 = 0, P99 = 0, status = ok</code>):</strong> 4 celdas extremas (PG <code>Q1</code> Medium/Severe <code>c=10</code> y MongoDB <code>Q2_disk/nodisk</code> Severe <code>c=50</code>) no completaron ninguna consulta dentro de la ventana de 300 s, por lo que <code>compute_percentiles([])</code> devolvió <code>0.0</code>.</li>
+          <li><strong>Disk Spill (<code>disk_spill = True</code>):</strong> 8 ocurrencias reales por exceso de 100 MB en MongoDB <code>Q2_nodisk</code>, 9 asociadas a OOM en PG <code>Q1</code> (donde <code>EXPLAIN ANALYZE</code> sí confirma <code>external merge Disk: 246 MB</code>) y 27 marcadas por configuración en PG <code>Q2_4MB</code> (donde <code>EXPLAIN</code> aclara que <code>LIMIT 1000</code> evita el spill al usar <code>top-N heapsort</code> de 275 kB).</li>
         </ul>
       </div>
 
@@ -546,27 +572,27 @@ Limit  (actual time=546.739..556.927 rows=1000 loops=1)  [4MB: 557.722 ms | 64MB
         <tbody>
           <tr>
             <td><strong>1. ¿El baseline es comparable?</strong></td>
-            <td><strong>Sí.</strong> Mismo archivo <code>orders.json</code> (500,000 docs), mismas consultas lógicas Q1/Q2, mismos índices equivalentes en <code>timestamp</code> y mismo perfil cgroups v2 (4 CPUs / 4096 MB).</td>
+            <td><strong>Sí.</strong> Mismo archivo <code>orders.json</code> (500,000 docs), mismas consultas lógicas Q1/Q2 (incluyendo <code>payment.totals.final_total</code>), índices en <code>timestamp</code>/<code>order_id</code> y mismo perfil cgroups v2 (4 CPUs / 4096 MB).</td>
           </tr>
           <tr>
             <td><strong>2. ¿Las latencias son P50/P95/P99 o solo promedios?</strong></td>
-            <td>Todas las 162 filas del CSV calculan percentiles exactos <strong>P50, P95 y P99</strong> en milisegundos (ver Tabla 3.2 por concurrencia).</td>
+            <td>Todas las 162 filas del CSV calculan percentiles exactos <strong>P50, P95 y P99</strong> en ms (Tabla 3.2). Las 4 celdas con <code>0.0</code> corresponden a timeouts &gt;300 s y las 9 con <code>155,000/180,000 ms</code> a centinelas de <code>oom_killed</code>.</td>
           </tr>
           <tr>
             <td><strong>3. ¿Hubo throttling CFS? ¿Cuántos segundos?</strong></td>
-            <td><strong>Sí.</strong> Medido vía <code>container_cpu_cfs_throttled_seconds_total</code> en Prometheus: desde <code>0.69 s</code> (Mongo Q1 Baseline c=1) hasta <code>83,500.49 s</code> (Mongo Q2 Severe c=50) y <code>42,774.42 s</code> (PG Q2_64MB Severe c=50).</td>
+            <td><strong>Sí.</strong> Medido vía <code>container_cpu_cfs_throttled_seconds_total</code> en Prometheus. Como el contador de cAdvisor es acumulativo entre corridas, la Tabla 3.2 reporta el <strong>delta por corrida</strong> (desde <code>0.69 s</code> en Mongo Baseline c=1 hasta <code>25,888 s</code> acumulados entre hilos en PG Severe).</td>
           </tr>
           <tr>
             <td><strong>4. ¿Spill a disco o OOM? ¿En qué perfil y concurrencia?</strong></td>
-            <td><strong>44 eventos de spill</strong> (PG <code>Q2_4MB</code> en todos los perfiles/concurrencias; Mongo <code>Q2_nodisk</code> en Baseline/Medium c=50 y Severe c=10) y <strong>9 eventos OOM</strong> (PG <code>Q1</code> c=50 en los 3 perfiles).</td>
+            <td><strong>9 eventos OOM</strong> (PG <code>Q1</code> c=50 en los 3 perfiles), <strong>8 spills reales en MongoDB</strong> (<code>Q2_nodisk</code> Baseline/Medium c=50 y Severe c=10) y <strong>spill real confirmado por EXPLAIN en PG Q1</strong> (<code>246 MB Disk</code>), mientras que en PG <code>Q2_4MB</code> el <code>top-N heapsort</code> (275 kB) evitó derrame real.</td>
           </tr>
           <tr>
             <td><strong>5. ¿Cuántas repeticiones y cómo se resume?</strong></td>
-            <td><strong>3 repeticiones independientes</strong> por cada una de las 54 celdas de la matriz (162 filas totales), resumidas mediante <strong>media y mediana</strong> (Tabla 3.2).</td>
+            <td><strong>3 repeticiones independientes</strong> por cada una de las 54 celdas de la matriz (162 filas totales), resumidas mediante <strong>media y mediana</strong> (Tabla 3.2) y graficadas con mediana e IQR (Figura 1).</td>
           </tr>
           <tr>
             <td><strong>6. ¿El plan de ejecución respalda el cuello de botella?</strong></td>
-            <td><strong>Sí.</strong> <code>EXPLAIN ANALYZE</code> muestra <code>Nested Loop + jsonb_array_elements</code> (causa de CPU/OOM en PG Q1) y <code>external merge Disk</code> con <code>work_mem=4MB</code> (causa de spill en PG Q2).</td>
+            <td><strong>Sí.</strong> <code>EXPLAIN ANALYZE</code> muestra <code>Nested Loop + jsonb_array_elements + external merge Disk</code> como causa de saturación/OOM en PG Q1, y <code>Parallel Seq Scan + top-N heapsort</code> en PG Q2.</td>
           </tr>
         </tbody>
       </table>

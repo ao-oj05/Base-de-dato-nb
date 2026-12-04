@@ -1,6 +1,6 @@
 # 📊 Reporte de Métricas — Benchmark MongoDB vs PostgreSQL JSONB
 ### Medición de latencia y huella de recursos bajo contención de CPU y memoria
-> **Generado automáticamente** · 2026-11-01 21:48  
+> **Generado automáticamente** · 2026-12-03 19:34  
 > **IT2iD Bases de Datos en la Nube**
 
 ---
@@ -229,4 +229,4 @@ Un ratio > 0.25 (25% de periodos throttled) indica saturación significativa.
 ---
 
 *Reporte generado automáticamente por `analysis/report_generator.py`*  
-*IT2iD Bases de Datos en la Nube — 2026-11-01 21:48*
+*IT2iD Bases de Datos en la Nube — 2026-12-03 19:34*
