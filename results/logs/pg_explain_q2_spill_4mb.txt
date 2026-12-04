@@ -1,0 +1,26 @@
+-- PostgreSQL 16.15 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit
+-- SET work_mem = '4MB';
+Limit  (cost=109545.57..109662.24 rows=1000 width=96) (actual time=546.739..556.927 rows=1000 loops=1)
+  Buffers: shared hit=208 read=103727
+  ->  Gather Merge  (cost=109545.57..109667.15 rows=1042 width=96) (actual time=539.031..549.128 rows=1000 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=208 read=103727
+        ->  Sort  (cost=108545.55..108546.85 rows=521 width=96) (actual time=519.075..519.137 rows=662 loops=3)
+              Sort Key: (((((data -> 'payment'::text) -> 'totals'::text) ->> 'final_total'::text))::numeric) DESC
+              Sort Method: top-N heapsort  Memory: 275kB
+              Buffers: shared hit=208 read=103727
+              Worker 0:  Sort Method: top-N heapsort  Memory: 273kB
+              Worker 1:  Sort Method: top-N heapsort  Memory: 271kB
+              ->  Parallel Seq Scan on orders  (cost=0.00..108522.04 rows=521 width=96) (actual time=5.188..484.314 rows=54329 loops=3)
+                    Filter: (((data ->> 'timestamp'::text) >= '2026-01-01T00:00:00Z'::text) AND (((data -> 'payment'::text) ->> 'status'::text) = 'completed'::text))
+                    Rows Removed by Filter: 112337
+                    Buffers: shared hit=96 read=103727
+Planning:
+  Buffers: shared hit=6
+Planning Time: 0.422 ms
+JIT:
+  Functions: 13
+  Options: Inlining false, Optimization false, Expressions true, Deforming true
+  Timing: Generation 2.856 ms, Inlining 0.000 ms, Optimization 0.826 ms, Emission 22.095 ms, Total 25.777 ms
+Execution Time: 557.722 ms

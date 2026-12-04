@@ -394,8 +394,8 @@ html_content = f"""<!DOCTYPE html>
           <tr><td><strong>Sistema Operativo Host</strong></td><td>Windows 11 (Build 26300) + WSL2 Linux Kernel</td><td>Anfitrión de virtualización y contenedores</td></tr>
           <tr><td><strong>Hardware del Host</strong></td><td>20 hilos lógicos de CPU · 15.71 GB RAM física</td><td>Recursos base compartidos del host</td></tr>
           <tr><td><strong>Control de Recursos</strong></td><td>Docker Engine con <strong>cgroups v2</strong> (CFS Quota + Memory Hard Limit)</td><td>Aislamiento estricto sin swap (<code>mem_swappiness: 0</code>)</td></tr>
-          <tr><td><strong>MongoDB</strong></td><td><code>mongo:latest</code> (WiredTiger Storage Engine, sin sharding)</td><td>Motor documental puro; índices en <code>timestamp</code> y <code>order_id</code></td></tr>
-          <tr><td><strong>PostgreSQL</strong></td><td><code>postgres:16-alpine</code> (Tabla <code>orders(id UUID PK, data JSONB)</code>)</td><td>Motor relacional híbrido; B-Tree en <code>(data-&gt;&gt;'timestamp')</code></td></tr>
+          <tr><td><strong>MongoDB</strong></td><td><code>mongo:latest</code> (<strong>v9.0.4</strong>, WiredTiger Storage Engine, sin sharding)</td><td>Motor documental puro; índices en <code>timestamp</code> y <code>order_id</code></td></tr>
+          <tr><td><strong>PostgreSQL</strong></td><td><code>postgres:16-alpine</code> (<strong>v16.15</strong>, Tabla <code>orders(id UUID PK, data JSONB)</code>)</td><td>Motor relacional híbrido; B-Tree en <code>(data-&gt;&gt;'timestamp')</code></td></tr>
           <tr><td><strong>Telemetría</strong></td><td>Prometheus v2 + cAdvisor (<code>/sys/fs/cgroup</code>) + Node Exporter</td><td>Recolección de throttling CFS y RSS cada 1 segundo</td></tr>
         </tbody>
       </table>
@@ -484,37 +484,40 @@ html_content = f"""<!DOCTYPE html>
 
     <!-- SECCIÓN 6 -->
     <section class="page-break">
-      <h2>6. Planes de Ejecución (<code>explain executionStats</code> vs <code>EXPLAIN ANALYZE BUFFERS</code>)</h2>
-      <p>Los planes de ejecución respaldan exactamente los cuellos de botella observados en el CSV:</p>
+      <h2>6. Planes de Ejecución Reales (<code>explain executionStats</code> vs <code>EXPLAIN ANALYZE BUFFERS</code>)</h2>
+      <p>Capturas reales ejecutadas en vivo contra los contenedores con los 500,000 documentos cargados (archivos completos en <code>results/logs/</code>):</p>
 
-      <h3>6.1 MongoDB — <code>db.orders.explain("executionStats").aggregate(...)</code></h3>
-      <pre>// Q1 (Unwind + Filter + Group) — Pipeline ejecutado en benchmark/queries/mongo_q1_unwind.js
-Stage 1: COLLSCAN (orders, 500,000 docs)
-Stage 2: $unwind ("$items") -> ~1,500,000 subdocumentos en streaming BSON
-Stage 3: $match (items.price > 50) -> filtrado en memoria sin creación de HeapTuples
-Stage 4: $group (_id: country, category) -> Hash-aggregation compartida en WiredTiger cache
-// Cuello de botella: CPU en deserialización BSON y $unwind lineal; en Q2 con allowDiskUse:false
-// el stage $sort excede el umbral de 100 MB en memoria bajo c=50 provocando disk_spill / fallo.</pre>
+      <h3>6.1 MongoDB v9.0.4 — <code>explain("executionStats")</code> (<code>results/logs/mongo_explain_q1.json</code> y <code>q2.json</code>)</h3>
+      <pre>// Q1 — Unwind + Filter + Group (MongoDB v9.0.4, executionTimeMillisEstimate = 10,991 ms)
+Stage 0 [$cursor]  : COLLSCAN (500,000 docs)     -> nReturned = 500,000 | timeMs = 5,212
+Stage 1 [$unwind]  : Desanidado "$items"         -> nReturned = 1,509,936 | timeMs = 6,509
+Stage 2 [$match]   : Filtro items.price &gt; 50     -> nReturned = 1,373,334 | timeMs = 7,682
+Stage 3 [$group]   : Hash-agregación (100 grupos)-> nReturned = 100       | timeMs = 10,991
 
-      <h3>6.2 PostgreSQL — <code>EXPLAIN (ANALYZE, BUFFERS)</code></h3>
-      <pre>-- Q1 (benchmark/queries/pg_q1_jsonb.sql):
-HashAggregate  (cost=... rows=...)
-  Group Key: ((data -> 'customer' -> 'geo') ->> 'country'), (item ->> 'category')
-  -> Nested Loop (Lateral Join)
-       -> Seq Scan on orders (500,000 rows, Shared Hit/Read Buffers)
-       -> Function Scan on jsonb_array_elements(data -> 'items') item
-            Filter: (((item ->> 'price')::numeric) > 50)
--- Cuello de botella: Por cada documento, PostgreSQL descomprime TOAST JSONB, expande 3 HeapTuples
--- por orden (~1.5M filas virtuales) y ejecuta casteo ::numeric por cada backend concurrente.
+// Q2 — Massive Sort &amp; Top-K (MongoDB v9.0.4, executionTimeMillis = 1,854 ms)
+Index Scan (timestamp &gt;= '2026-01-01T00:00:00Z')
+  totalKeysExamined = 250,353 | totalDocsExamined = 250,353 | nReturned = 1,000
+  Top Stage: PROJECTION_DEFAULT (order_id, customer.id, payment.totals.final_total)</pre>
 
--- Q2 con work_mem = '4MB' (benchmark/queries/pg_q2_sort.sql — Evidencia de Spill):
-Limit  (cost=... rows=1000)
-  -> Sort  (Sort Key: (((data -> 'payment' -> 'totals') ->> 'final_total')::numeric) DESC)
-       Sort Method: external merge  Disk: ~18400kB
-       -> Index Scan using idx_orders_timestamp on orders
-            Filter: ((data -> 'payment' ->> 'status') = 'completed')
--- Con work_mem = '64MB': Sort Method cambia a "top-N heapsort" / "quicksort" en RAM (0 kB Disk).</pre>
-      <p><em>Nota de reproducibilidad:</em> El script automatizado <code>benchmark/capture_explains.py</code> permite re-capturar los JSON/TXT completos de <code>explain</code> directamente contra los contenedores en <code>results/logs/</code>.</p>
+      <h3>6.2 PostgreSQL 16.15 — <code>EXPLAIN (ANALYZE, BUFFERS)</code> (<code>results/logs/pg_explain_q1.txt</code> y <code>q2_*.txt</code>)</h3>
+      <pre>-- Q1 (PostgreSQL 16.15 — Execution Time: 12,311.890 ms, evidencia real de temp buffers / disk spill):
+Sort  (cost=8658067.68..8699327.50 rows=16503927 width=136) (actual time=11927.954..11928.099 rows=100 loops=1)
+  Sort Method: quicksort  Memory: 31kB
+  Buffers: shared hit=117 read=103823, temp read=231789 written=232076
+  -> GroupAggregate  (actual time=5440.181..11927.050 rows=100 loops=1)
+       -> Incremental Sort  (actual time=5421.240..10985.244 rows=1373334 loops=1)
+            Pre-sorted Groups: 10  Sort Method: external merge  Average Disk: 31671kB  Peak Disk: 31736kB
+            -> Nested Loop  (actual time=4467.651..8894.360 rows=1373334 loops=1)
+                 -> Gather Merge (Workers Planned: 2, Workers Launched: 2)
+                      -> Sort Method: external merge  Disk: 246096kB (Worker 0: 261880kB, Worker 1: 261520kB)
+                      -> Parallel Seq Scan on orders  (rows=166667 loops=3, shared read=103823)
+                 -> Function Scan on jsonb_array_elements item (loops=500000, rows=3)
+
+-- Q2 (PostgreSQL 16.15 — SET work_mem = '4MB' vs '64MB' con LIMIT 1000):
+Limit  (actual time=546.739..556.927 rows=1000 loops=1)  [4MB: 557.722 ms | 64MB: 608.243 ms]
+  -> Gather Merge (Workers Launched: 2)
+       -> Sort Method: top-N heapsort  Memory: 275kB (Worker 0: 273kB, Worker 1: 271kB)
+       -> Parallel Seq Scan on orders (Filter: timestamp &gt;= '2026-01-01T00:00:00Z' AND status = 'completed')</pre>
     </section>
 
     <!-- SECCIÓN 7 -->
