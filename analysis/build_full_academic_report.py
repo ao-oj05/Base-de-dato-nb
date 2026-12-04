@@ -26,7 +26,6 @@ OUTPUT_DIR = BASE_DIR / "analysis" / "output"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 HTML_FILE = OUTPUT_DIR / "reporte_benchmark.html"
-PDF_FILE = OUTPUT_DIR / "reporte_benchmark.pdf"
 ROOT_PDF = Path(r"c:\Users\Jacqueline\OneDrive\Desktop\Api Bd zen la Nube\243687_AliciaJacqueline_ReportePractica.pdf")
 
 df = pd.read_csv(CSV_PATH)
@@ -623,11 +622,8 @@ if os.path.exists(chrome_exe):
         "--headless",
         "--disable-gpu",
         "--no-pdf-header-footer",
-        f"--print-to-pdf={PDF_FILE}",
+        f"--print-to-pdf={ROOT_PDF}",
         f"file:///{HTML_FILE.as_posix()}"
     ]
     subprocess.run(cmd, check=True)
-    import shutil
-    shutil.copy2(PDF_FILE, ROOT_PDF)
-    print(f"[OK] PDF actualizado: {PDF_FILE} ({PDF_FILE.stat().st_size / 1024:.1f} KB)")
-    print(f"[OK] PDF copiado a raíz: {ROOT_PDF}")
+    print(f"[OK] PDF generado en raíz: {ROOT_PDF} ({ROOT_PDF.stat().st_size / 1024:.1f} KB)")
