@@ -447,10 +447,12 @@ CREATE INDEX IF NOT EXISTS idx_orders_gin       ON orders USING GIN (data);</pre
       <h2>3. Resultados Consolidados (Global y por Concurrencia)</h2>
       <h3>3.1 Resumen Global por Motor, Perfil y Query</h3>
       {table_html}
+      <p style="font-size: 12px; color: #4b5563; margin-top: 6px;"><em>*En PG <code>Q2_4MB</code>, <code>disk_spill=True</code> fue marcado por heurística de configuración (ver §6.2 y §7).</em></p>
 
       <h3>3.2 Matriz Detallada por Concurrencia (c = 1, 10, 50 — Media y Mediana)</h3>
       <p>Desglose completo exigido para verificación por celda (3 repeticiones por fila):</p>
       {table_conc_html}
+      <p style="font-size: 12px; color: #4b5563; margin-top: 6px;"><em>*En PG <code>Q2_4MB</code>, <code>disk_spill=True</code> fue marcado por heurística de configuración (ver §6.2 y §7).</em></p>
     </section>
 
     <!-- SECCIÓN 4 -->
@@ -579,7 +581,7 @@ Limit  (actual time=546.739..556.927 rows=1000 loops=1)  [4MB: 557.722 ms | 64MB
           </tr>
           <tr>
             <td><strong>3. ¿Hubo throttling CFS? ¿Cuántos segundos?</strong></td>
-            <td><strong>Sí.</strong> Medido vía <code>container_cpu_cfs_throttled_seconds_total</code> en Prometheus. Como el contador de cAdvisor es acumulativo entre corridas, la Tabla 3.2 reporta el <strong>delta por corrida</strong> (desde <code>0.69 s</code> en Mongo Baseline c=1 hasta <code>25,888 s</code> acumulados entre hilos en PG Severe).</td>
+            <td><strong>Sí.</strong> Medido vía <code>container_cpu_cfs_throttled_seconds_total</code> en Prometheus. Como el contador de cAdvisor es acumulativo entre corridas, la Tabla 3.2 reporta el <strong>delta promedio por corrida</strong>: desde <code>0.23 s</code> (Mongo Baseline <code>Q1 c=1</code>) hasta <code>13,304.7 s</code> (Mongo Severe <code>Q2_disk c=50</code>) y <code>8,681.85 s</code> (PG Severe <code>Q2_4MB c=1</code>).</td>
           </tr>
           <tr>
             <td><strong>4. ¿Spill a disco o OOM? ¿En qué perfil y concurrencia?</strong></td>
@@ -603,7 +605,7 @@ Limit  (actual time=546.739..556.927 rows=1000 loops=1)  [4MB: 557.722 ms | 64MB
       <ol>
         <li><strong>Agregaciones JSON anidadas (&gt; 3 niveles):</strong> Preferir <strong>MongoDB (WiredTiger)</strong> por su procesamiento en streaming BSON y estabilidad de memoria bajo concurrencia media/alta, habilitando siempre <code>allowDiskUse: true</code>.</li>
         <li><strong>Cargas híbridas en PostgreSQL JSONB:</strong> Nunca dejar <code>work_mem</code> en su valor por defecto (<code>4MB</code>) para reportes ordenados; ajustarlo por sesión (<code>64MB–128MB</code>) y controlar el pool de conexiones (PgBouncer) para que <code>max_connections × work_mem</code> no exceda el límite de RAM del contenedor y evite <code>OOM Killer</code>.</li>
-        <li><strong>Dimensionamiento en Kubernetes / Docker:</strong> Evitar límites de CPU excesivamente restrictivos (1 vCPU) en cargas analíticas concurrentes, ya que disparan el throttling CFS por encima de 20,000–80,000 segundos acumulados.</li>
+        <li><strong>Dimensionamiento en Kubernetes / Docker:</strong> Evitar límites de CPU excesivamente restrictivos (1 vCPU) en cargas analíticas concurrentes, ya que disparan el throttling CFS por encima de 20,000–80,000 segundos en el contador acumulado de cAdvisor (o &gt; 3,000–13,300 s por corrida de 300 s).</li>
       </ol>
     </section>
   </article>
