@@ -27,7 +27,7 @@ db.orders.aggregate(
     // ETAPA 1: $unwind
     // Desanida el array `items` para que cada elemento del array se convierta
     // en un documento independiente. Con una colección de 500K pedidos y un
-    // promedio de 5 items por pedido, esto genera ~2.5M documentos intermedios.
+    // promedio de 3 ítems por pedido, esto genera ~1.5M documentos intermedios.
     // Es la etapa que más presión ejerce sobre la memoria y el disco.
     // -------------------------------------------------------------------------
     { "$unwind": "$items" },

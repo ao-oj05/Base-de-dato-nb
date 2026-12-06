@@ -70,7 +70,7 @@ FROM
   -- -------------------------------------------------------------------------
   -- jsonb_array_elements desanida el array data->'items'.
   -- Equivalente al $unwind de MongoDB: genera una fila por cada elemento
-  -- del array. Con 500K pedidos y ~5 items promedio → ~2.5M filas intermedias.
+  -- del array. Con 500K pedidos y ~3 ítems promedio → ~1.5M filas intermedias.
   -- -------------------------------------------------------------------------
   jsonb_array_elements(data->'items') AS item
 

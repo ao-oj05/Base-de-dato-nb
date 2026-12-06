@@ -5,7 +5,7 @@
 - **Planes reales** en `results/logs/` (`mongo_explain_q1.json`, `mongo_explain_q2.json`, `pg_explain_q1.txt`, `pg_explain_q2_4MB.txt`, `pg_explain_q2_64MB.txt`).
 - **Tablas, M3 y 5 figuras PNG** en `analysis/output/`, con auditoría numérica (`analysis/output/auditoria_cifras.txt`: **0 pendientes**) y prueba de reproducibilidad superada en clon temporal.
 - **Reporte final:** `reporte/243687_AliciaJacqueline_ReportePractica.md` y `.pdf` (copiado también en la raíz para subir a Classroom).
-- **Rama `entrega-final`** con los 13 commits en orden y etiqueta local `v1.0-entrega`.
+- **Rama `main`** con todos los cambios consolidados y validados.
 
 ## Qué debes saber (limitaciones / riesgos honestos)
 - Ventanas reducidas (`20/90/20 s`, `timeout=120s`) en lugar de `60/300/60 s`.
