@@ -86,8 +86,4 @@ WHERE
 
 GROUP BY
   -- Agrupa por las dos primeras columnas del SELECT (notación posicional).
-  1, 2
-
-ORDER BY
-  -- Ordena descendentemente por ingreso total para ver los grupos más rentables.
-  total_revenue DESC;
+  1, 2;
