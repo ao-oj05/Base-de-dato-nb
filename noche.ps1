@@ -29,7 +29,7 @@ foreach ($run in 2, 3) {
     $p = Start-Process powershell -PassThru -NoNewWindow -ArgumentList @("-NoProfile","-ExecutionPolicy","Bypass","-File","run_pass.ps1","-Run",$run,"-Warmup",$Warmup,"-Measure",$Measure,"-Cooldown",$Cooldown,"-Timeout",$Timeout) `
         -RedirectStandardOutput "results/run_pass$run.log" -RedirectStandardError "results/run_pass${run}_err.log"
     $ms = [int][math]::Max(1000, ($cut - (Get-Date)).TotalMilliseconds)
-    if (-not $p.WaitForExit($ms)) { Log "Corte alcanzado durante la pasada $run: se detiene"; Kill-All } else { Log "Pasada $run terminó" }
+    if (-not $p.WaitForExit($ms)) { Log "Corte alcanzado durante la pasada ${run}: se detiene"; Kill-All } else { Log "Pasada $run terminó" }
 }
 
 Log "Consolidando (solo pasadas completas)"
