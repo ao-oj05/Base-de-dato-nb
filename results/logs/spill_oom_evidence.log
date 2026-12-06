@@ -1,0 +1,36 @@
+=== EVIDENCIA REAL DE SPILL / OOM (desde results/*_details.jsonl y measurements_consolidated.csv) ===
+Registros *_details.jsonl analizados: 170
+Filas en measurements_consolidated.csv: 162
+Conteo por status en measurements_consolidated.csv: {'ok': 119, 'error': 30, 'spill': 13}
+Eventos con spill_delta > 0, oom_kill_delta != 0 o n_memlimit > 0: 30
+
+[results_baseline_r1_details.jsonl] postgresql | PROFILE_A_BASELINE | Q1 | c=1 | run=1 | n_ok=15 | spill_delta=247 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_baseline_r1_details.jsonl] postgresql | PROFILE_A_BASELINE | Q1 | c=10 | run=1 | n_ok=10 | spill_delta=234 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_baseline_r1_details.jsonl] postgresql | PROFILE_A_BASELINE | Q1 | c=50 | run=1 | n_ok=0 | spill_delta=57 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_baseline_r2_details.jsonl] postgresql | PROFILE_A_BASELINE | Q1 | c=1 | run=2 | n_ok=15 | spill_delta=247 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_baseline_r2_details.jsonl] postgresql | PROFILE_A_BASELINE | Q1 | c=10 | run=2 | n_ok=10 | spill_delta=234 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_baseline_r2_details.jsonl] postgresql | PROFILE_A_BASELINE | Q1 | c=50 | run=2 | n_ok=0 | spill_delta=57 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_baseline_r2_details.jsonl] postgresql | PROFILE_A_BASELINE | Q1 | c=50 | run=2 | n_ok=0 | spill_delta=57 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_baseline_r3_details.jsonl] postgresql | PROFILE_A_BASELINE | Q1 | c=1 | run=3 | n_ok=17 | spill_delta=260 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_baseline_r3_details.jsonl] postgresql | PROFILE_A_BASELINE | Q1 | c=10 | run=3 | n_ok=10 | spill_delta=234 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_baseline_r3_details.jsonl] postgresql | PROFILE_A_BASELINE | Q1 | c=50 | run=3 | n_ok=0 | spill_delta=57 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_medium_r1_details.jsonl] postgresql | PROFILE_B_MEDIUM | Q1 | c=1 | run=1 | n_ok=15 | spill_delta=247 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_medium_r1_details.jsonl] postgresql | PROFILE_B_MEDIUM | Q1 | c=10 | run=1 | n_ok=0 | spill_delta=117 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_medium_r1_details.jsonl] postgresql | PROFILE_B_MEDIUM | Q1 | c=50 | run=1 | n_ok=0 | spill_delta=57 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_medium_r2_details.jsonl] postgresql | PROFILE_B_MEDIUM | Q1 | c=1 | run=2 | n_ok=13 | spill_delta=208 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_medium_r2_details.jsonl] postgresql | PROFILE_B_MEDIUM | Q1 | c=10 | run=2 | n_ok=0 | spill_delta=117 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_medium_r2_details.jsonl] postgresql | PROFILE_B_MEDIUM | Q1 | c=50 | run=2 | n_ok=0 | spill_delta=57 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_medium_r2_details.jsonl] postgresql | PROFILE_B_MEDIUM | Q1 | c=10 | run=2 | n_ok=0 | spill_delta=109 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_medium_r2_details.jsonl] postgresql | PROFILE_B_MEDIUM | Q1 | c=50 | run=2 | n_ok=0 | spill_delta=57 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_medium_r3_details.jsonl] postgresql | PROFILE_B_MEDIUM | Q1 | c=1 | run=3 | n_ok=15 | spill_delta=234 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_medium_r3_details.jsonl] postgresql | PROFILE_B_MEDIUM | Q1 | c=10 | run=3 | n_ok=2 | spill_delta=131 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_medium_r3_details.jsonl] postgresql | PROFILE_B_MEDIUM | Q1 | c=50 | run=3 | n_ok=0 | spill_delta=57 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_severe_r1_details.jsonl] postgresql | PROFILE_C_SEVERE | Q1 | c=1 | run=1 | n_ok=9 | spill_delta=143 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_severe_r1_details.jsonl] postgresql | PROFILE_C_SEVERE | Q1 | c=10 | run=1 | n_ok=0 | spill_delta=33 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_severe_r1_details.jsonl] postgresql | PROFILE_C_SEVERE | Q1 | c=50 | run=1 | n_ok=0 | spill_delta=57 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_severe_r2_details.jsonl] postgresql | PROFILE_C_SEVERE | Q1 | c=1 | run=2 | n_ok=8 | spill_delta=130 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_severe_r2_details.jsonl] postgresql | PROFILE_C_SEVERE | Q1 | c=10 | run=2 | n_ok=0 | spill_delta=29 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_severe_r2_details.jsonl] postgresql | PROFILE_C_SEVERE | Q1 | c=50 | run=2 | n_ok=0 | spill_delta=57 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_severe_r3_details.jsonl] postgresql | PROFILE_C_SEVERE | Q1 | c=1 | run=3 | n_ok=9 | spill_delta=143 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_severe_r3_details.jsonl] postgresql | PROFILE_C_SEVERE | Q1 | c=10 | run=3 | n_ok=0 | spill_delta=32 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]
+[results_severe_r3_details.jsonl] postgresql | PROFILE_C_SEVERE | Q1 | c=50 | run=3 | n_ok=0 | spill_delta=57 | oom_kill_delta=0 | n_memlimit=0 | restarts=[{'oom_flag': False, 'restarts': 0}, {'oom_flag': False, 'restarts': 0}]

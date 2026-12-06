@@ -1,0 +1,5 @@
+﻿# Perfil levantado: baseline (PROFILE_A_BASELINE)
+# Fecha: 2026-12-06 13:37:34 -06:00
+# Comando: docker inspect -f "{{.Name}} | Memory={{.HostConfig.Memory}} | MemorySwap={{.HostConfig.MemorySwap}} | NanoCpus={{.HostConfig.NanoCpus}}" benchmark_mongo benchmark_postgres
+/benchmark_mongo | Memory=4294967296 | MemorySwap=8589934592 | NanoCpus=4000000000
+/benchmark_postgres | Memory=4294967296 | MemorySwap=8589934592 | NanoCpus=4000000000
