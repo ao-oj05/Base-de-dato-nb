@@ -98,10 +98,13 @@ services:
 
   # ===========================================================================
   # PROFILE C — SEVERE (1 CPU / 1024 MB) — Throttling activo
+  # memswap_limit igual a memory (1024m) para deshabilitar swap en corrida
+  # suplementaria y evitar degradación silenciosa hacia swap en WSL2.
   # ===========================================================================
   mongo_severe:
     <<: *mongo-base
     profiles: ["severe"]
+    memswap_limit: 1024m
     deploy:
       resources:
         limits:
@@ -111,6 +114,7 @@ services:
   postgres_severe:
     <<: *postgres-base
     profiles: ["severe"]
+    memswap_limit: 1024m
     deploy:
       resources:
         limits:

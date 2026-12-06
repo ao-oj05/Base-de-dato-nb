@@ -1,0 +1,5 @@
+﻿# Perfil levantado: severe sin swap (PROFILE_C_SEVERE)
+# Fecha: 2026-12-06 13:42:13 -06:00
+# Comando: docker inspect -f "{{.Name}} | Memory={{.HostConfig.Memory}} | MemorySwap={{.HostConfig.MemorySwap}} | NanoCpus={{.HostConfig.NanoCpus}}" benchmark_mongo benchmark_postgres
+/benchmark_mongo | Memory=1073741824 | MemorySwap=1073741824 | NanoCpus=1000000000
+/benchmark_postgres | Memory=1073741824 | MemorySwap=1073741824 | NanoCpus=1000000000
