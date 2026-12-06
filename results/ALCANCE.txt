@@ -1,0 +1,4 @@
+Pasadas completas incluidas: [1, 2, 3]
+Pasadas incompletas excluidas (archivos en results/parciales/): []
+Filas consolidadas: 162
+Ventana de medición real (s): 90

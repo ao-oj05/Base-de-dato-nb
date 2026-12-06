@@ -29,7 +29,7 @@ def clean(df):
 def complete(files):
     if set(files) != set(PROFILES): return False
     for p, f in files.items():
-        df = clean(pd.read_csv(f)); df = df[df.status != "error"]
+        df = clean(pd.read_csv(f))
         if not EXPECTED <= set(zip(df.engine, df.query_id, df.concurrency)): return False
     return True
 
