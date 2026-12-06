@@ -31,6 +31,7 @@ set -euo pipefail
 # Variables de configuración
 # ------------------------------------------------------------------------------
 PROFILE="${1:-all}"                   # Perfil recibido como argumento o "all"
+RUN_NUM="${2:-1}"                     # Número de pasada / repetición (por defecto 1)
 PYTHON="${PYTHON:-python3}"           # Intérprete Python (sobreescribible con env)
 RESULTS_DIR="./results"              # Directorio de salida para CSVs
 COMPOSE_FILE="docker-compose.yml"    # Archivo Docker Compose a usar
@@ -79,7 +80,7 @@ wait_mongo() {
     local max_intentos=30
     log_info "Esperando a que MongoDB esté listo..."
     for i in $(seq 1 "$max_intentos"); do
-        if docker exec benchmark-mongo mongosh --quiet --eval "db.adminCommand('ping').ok" &>/dev/null 2>&1; then
+        if docker exec benchmark_mongo mongosh --quiet --eval "db.adminCommand('ping').ok" &>/dev/null 2>&1; then
             log_info "✅ MongoDB listo (intento $i)."
             return 0
         fi
@@ -94,7 +95,7 @@ wait_postgres() {
     local max_intentos=30
     log_info "Esperando a que PostgreSQL esté listo..."
     for i in $(seq 1 "$max_intentos"); do
-        if docker exec benchmark-postgres pg_isready -U benchuser -d benchmark &>/dev/null 2>&1; then
+        if docker exec benchmark_postgres pg_isready -U benchuser -d benchmark &>/dev/null 2>&1; then
             log_info "✅ PostgreSQL listo (intento $i)."
             return 0
         fi
@@ -168,6 +169,9 @@ log_info "Perfiles a ejecutar: ${perfiles[*]}"
 # ------------------------------------------------------------------------------
 INICIO_GLOBAL=$(date +%s)
 
+# Telemetría siempre arriba
+docker compose up -d cadvisor prometheus node_exporter 2>>"$LOG_FILE" || true
+
 # ==============================================================================
 # BUCLE PRINCIPAL — Ejecutar cada perfil
 # ==============================================================================
@@ -215,12 +219,13 @@ for perfil in "${perfiles[@]}"; do
     # --------------------------------------------------------------------------
     # PASO 4: Ejecutar el benchmark para este perfil
     # --------------------------------------------------------------------------
-    OUTPUT_CSV="${RESULTS_DIR}/results_${perfil}.csv"
-    log_info "Ejecutando benchmark_runner.py para perfil '$perfil'..."
+    OUTPUT_CSV="${RESULTS_DIR}/results_${perfil}_r${RUN_NUM}.csv"
+    log_info "Ejecutando benchmark_runner.py para perfil '$perfil' (pasada $RUN_NUM)..."
     log_info "Salida CSV: $OUTPUT_CSV"
 
     if ! "$PYTHON" benchmark_runner.py \
             --profile "$perfil" \
+            --run-numbers "$RUN_NUM" \
             --output  "$OUTPUT_CSV" \
             2>>"$LOG_FILE"; then
         log_warn "benchmark_runner.py finalizó con errores en el perfil '$perfil'."
@@ -243,53 +248,15 @@ for perfil in "${perfiles[@]}"; do
 done
 
 # ==============================================================================
-# CONSOLIDACIÓN DE RESULTADOS
+# CONSOLIDACIÓN Y VALIDACIÓN DE RESULTADOS
 # ==============================================================================
 log_section "Consolidando resultados"
 
-"$PYTHON" - <<'EOF'
-import pandas as pd
-import glob
-import os
-import sys
-
-archivos = glob.glob("./results/results_*.csv")
-
-if not archivos:
-    print("No se encontraron archivos CSV para consolidar.")
-    sys.exit(0)
-
-print(f"Archivos a consolidar: {len(archivos)}")
-for f in archivos:
-    print(f"  - {f}")
-
-try:
-    dfs = []
-    for f in archivos:
-        df = pd.read_csv(f)
-        # Agregar columna de perfil si no existe (inferida del nombre de archivo)
-        if "profile" not in df.columns:
-            perfil = os.path.basename(f).replace("results_", "").replace(".csv", "")
-            df["profile"] = perfil
-        dfs.append(df)
-
-    df_total = pd.concat(dfs, ignore_index=True)
-    salida = "./results/measurements_consolidated.csv"
-    df_total.to_csv(salida, index=False)
-
-    print(f"\n✅ Consolidado: {len(df_total):,} filas en {salida}")
-    print(f"   Columnas: {list(df_total.columns)}")
-
-    # Resumen rápido por perfil y motor
-    if {"profile", "engine", "latency_ms"}.issubset(df_total.columns):
-        print("\nResumen por perfil y motor (latencia media en ms):")
-        resumen = df_total.groupby(["profile", "engine"])["latency_ms"].mean().round(2)
-        print(resumen.to_string())
-
-except Exception as e:
-    print(f"Error al consolidar: {e}", file=sys.stderr)
-    sys.exit(1)
-EOF
+"$PYTHON" consolidate.py
+if [ -f "${RESULTS_DIR}/measure_s.txt" ]; then
+    MEASURE_S=$(cat "${RESULTS_DIR}/measure_s.txt")
+    "$PYTHON" validate_csv.py "${RESULTS_DIR}/measurements_consolidated.csv" --measure "$MEASURE_S"
+fi
 
 # ==============================================================================
 # RESUMEN FINAL
