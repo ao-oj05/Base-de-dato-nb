@@ -51,8 +51,9 @@ def main():
 
     m["docs_per_query"] = m.apply(docs_scanned, axis=1)
     m["docs_processed"] = m["n_ok"].fillna(0) * m["docs_per_query"]
-    valid_cpu = (m["n_ok"] > 0) & m["cpu_usage_seconds"].notna() & (m["cpu_usage_seconds"] > 0)
+    valid_cpu = (m["n_ok"] >= 3) & m["cpu_usage_seconds"].notna() & (m["cpu_usage_seconds"] > 0)
     m["cpu_s_per_1k_docs"] = np.where(valid_cpu, m["cpu_usage_seconds"] / (m["docs_processed"] / 1000.0), np.nan)
+    m["cpu_s_per_query"] = np.where(valid_cpu, m["cpu_usage_seconds"] / m["n_ok"], np.nan)
     m["rss_mb_per_1k_docs_c1"] = np.where(
         (m["concurrency"] == 1) & m["max_rss_mb"].notna(),
         m["max_rss_mb"] / (m["docs_per_query"] / 1000.0),
@@ -65,6 +66,7 @@ def main():
         runs=("run_number", "count"),
         n_ok_med=("n_ok", "median"),
         docs_per_query=("docs_per_query", "first"),
+        cpu_s_query_med=("cpu_s_per_query", "median"),
         cpu_s_1k_med=("cpu_s_per_1k_docs", "median"),
         cpu_s_1k_min=("cpu_s_per_1k_docs", "min"),
         cpu_s_1k_max=("cpu_s_per_1k_docs", "max"),

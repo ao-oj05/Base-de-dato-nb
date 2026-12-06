@@ -60,9 +60,13 @@ def load_data(csv_path: str) -> pd.DataFrame:
         key = ["engine", "profile", "query_id", "concurrency", "run_number"]
         cols = [c for c in ["n_ok", "n_timeout", "n_memlimit", "n_error", "spill_delta", "oom_kill_delta", "percentiles_reliable", "cpu_usage_seconds"] if c in det.columns]
         df = df.merge(det[key + cols], on=key, how="left")
+        # Si cpu_usage_seconds == 0.0 en una corrida activa, hubo fallo de telemetría (no medir 0.00 como throttling real)
+        tel_fail = df["cpu_usage_seconds"].notna() & (df["cpu_usage_seconds"] == 0.0)
+        df["cpu_throttled_valid"] = np.where(tel_fail, np.nan, df["cpu_throttled_seconds"])
     else:
         df["n_ok"] = np.nan
         df["percentiles_reliable"] = np.nan
+        df["cpu_throttled_valid"] = df["cpu_throttled_seconds"]
     return df
 
 
@@ -88,7 +92,7 @@ def export_tables(df: pd.DataFrame, out_dir: Path):
             "P50 ms med (min-max)": fmt_med_minmax(g["latency_p50_ms_valid"]),
             "P95 ms med (min-max)": fmt_med_minmax(g["latency_p95_ms_valid"]),
             "P99 ms med (min-max)": fmt_med_minmax(g["latency_p99_ms_valid"]),
-            "Δ Throttling s med": fmt_med_minmax(g["cpu_throttled_seconds"]),
+            "Δ Throttling s med": fmt_med_minmax(g["cpu_throttled_valid"]),
             "Max RSS MB med": fmt_med_minmax(g["max_rss_mb"]),
             "P99 fiable": rel,
         })
@@ -111,7 +115,7 @@ def export_tables(df: pd.DataFrame, out_dir: Path):
             "oom": vc.get("oom", 0),
             "timeout": vc.get("timeout", 0),
             "error": vc.get("error", 0),
-            "Tasa fallo (%)": round(100.0 * n_fail / n, 1),
+            "Sin completar 90s (%)": round(100.0 * n_fail / n, 1),
             "spill_delta sum": int(g["spill_delta"].fillna(0).sum()) if "spill_delta" in g else 0,
             "oom_kill_delta sum": int(g["oom_kill_delta"].fillna(0).sum()) if "oom_kill_delta" in g else 0,
         })
@@ -147,12 +151,12 @@ def plot_throttling_vs_qps(df: pd.DataFrame, out_dir: Path):
     fig, ax = plt.subplots(figsize=(11, 6.5))
     fig.suptitle("CPU Throttling (Delta por Ventana) vs Throughput (QPS)", fontsize=14, fontweight="bold")
     markers = {"baseline": "o", "medium": "s", "severe": "^"}
-    valid = df.dropna(subset=["cpu_throttled_seconds", "throughput_qps_valid"])
+    valid = df.dropna(subset=["cpu_throttled_valid", "throughput_qps_valid"])
     for eng, color in COLORS.items():
         for prof, marker in markers.items():
             sub = valid[(valid["engine"] == eng) & (valid["profile_short"] == prof)]
             if not sub.empty:
-                ax.scatter(sub["throughput_qps_valid"], sub["cpu_throttled_seconds"], c=color, marker=marker, s=80, alpha=0.8,
+                ax.scatter(sub["throughput_qps_valid"], sub["cpu_throttled_valid"], c=color, marker=marker, s=80, alpha=0.8,
                            label=f"{eng.capitalize()} – {prof.capitalize()}")
     ax.set_xlabel("Throughput (QPS)")
     ax.set_ylabel("CPU Throttled (s / ventana)")
@@ -212,25 +216,28 @@ def plot_heatmap_p95(df: pd.DataFrame, out_dir: Path):
 
 
 def plot_spill_oom(df: pd.DataFrame, out_dir: Path):
-    fig, ax = plt.subplots(figsize=(13, 6))
-    fig.suptitle("Tasa de Eventos Spill / OOM / Timeout por Escenario (Perfil × Concurrencia)", fontsize=14, fontweight="bold")
+    fig, axes = plt.subplots(1, 2, figsize=(16, 6), sharey=True)
+    fig.suptitle("Separación de Eventos: Disk Spill Real vs Corridas Sin Completar (90 s)", fontsize=14, fontweight="bold")
     df_ev = df.copy()
-    df_ev["evento"] = df_ev["status"].isin(["spill", "oom", "timeout", "error"]).astype(int) * 100.0
-    piv = df_ev.groupby(["profile_short", "concurrency", "engine"])["evento"].mean().unstack("engine").fillna(0)
-    idx = [(p, c) for p in ["baseline", "medium", "severe"] for c in [1, 10, 50] if (p, c) in piv.index]
-    piv = piv.reindex(idx)
-    labels = [f"{p.capitalize()}\nc={c}" for p, c in piv.index]
-    x = np.arange(len(labels))
-    w = 0.36
-    for i, eng in enumerate([e for e in ["mongodb", "postgresql"] if e in piv.columns]):
-        bars = ax.bar(x + (i - 0.5) * w, piv[eng], w, label=eng.capitalize(), color=COLORS[eng], alpha=0.85)
-        ax.bar_label(bars, fmt="%.0f%%", padding=2, fontsize=8)
-    ax.set_xticks(x)
-    ax.set_xticklabels(labels)
-    ax.set_ylabel("% de corridas con spill / oom / timeout / error")
-    ax.set_ylim(0, 115)
-    ax.legend()
-    ax.grid(True, axis="y", alpha=0.4)
+    df_ev["es_spill"] = (df_ev["status"] == "spill").astype(int) * 100.0
+    df_ev["es_incompleta"] = df_ev["status"].isin(["oom", "timeout", "error"]).astype(int) * 100.0
+    for ax, col, title in zip(axes, ["es_spill", "es_incompleta"], ["% de corridas con Disk Spill (status=spill)", "% de corridas sin completar en 90 s (error/timeout/oom)"]):
+        piv = df_ev.groupby(["profile_short", "concurrency", "engine"])[col].mean().unstack("engine").fillna(0)
+        idx = [(p, c) for p in ["baseline", "medium", "severe"] for c in [1, 10, 50] if (p, c) in piv.index]
+        piv = piv.reindex(idx)
+        labels = [f"{p.capitalize()}\nc={c}" for p, c in piv.index]
+        x = np.arange(len(labels))
+        w = 0.36
+        for i, eng in enumerate([e for e in ["mongodb", "postgresql"] if e in piv.columns]):
+            bars = ax.bar(x + (i - 0.5) * w, piv[eng], w, label=eng.capitalize(), color=COLORS[eng], alpha=0.85)
+            ax.bar_label(bars, fmt="%.0f%%", padding=2, fontsize=7.5)
+        ax.set_title(title, fontweight="bold")
+        ax.set_xticks(x)
+        ax.set_xticklabels(labels, fontsize=8.5)
+        ax.set_ylim(0, 115)
+        ax.legend()
+        ax.grid(True, axis="y", alpha=0.4)
+    axes[0].set_ylabel("% de corridas")
     plt.tight_layout()
     plt.savefig(out_dir / "05_disk_spill_detection.png", bbox_inches="tight")
     plt.close()

@@ -1,0 +1,34 @@
+GroupAggregate  (cost=125319.94..3012899.16 rows=16503927 width=136) (actual time=1774.056..4731.122 rows=100 loops=1)
+  Group Key: ((((orders.data -> 'customer'::text) -> 'geo'::text) ->> 'country'::text)), ((item.value ->> 'category'::text))
+  Buffers: shared hit=114 read=103823
+  ->  Incremental Sort  (cost=125319.94..2146443.00 rows=16503927 width=96) (actual time=1767.525..4239.125 rows=1373334 loops=1)
+        Sort Key: ((((orders.data -> 'customer'::text) -> 'geo'::text) ->> 'country'::text)), ((item.value ->> 'category'::text))
+        Presorted Key: ((((orders.data -> 'customer'::text) -> 'geo'::text) ->> 'country'::text))
+        Full-sort Groups: 10  Sort Method: quicksort  Average Memory: 40kB  Peak Memory: 40kB
+        Pre-sorted Groups: 10  Sort Method: quicksort  Average Memory: 39840kB  Peak Memory: 39909kB
+        Buffers: shared hit=114 read=103823
+        ->  Nested Loop  (cost=125316.33..1513879.97 rows=16503927 width=96) (actual time=1485.576..3483.265 rows=1373334 loops=1)
+              Buffers: shared hit=114 read=103823
+              ->  Gather Merge  (cost=125316.32..183563.42 rows=500119 width=1559) (actual time=1484.633..1888.972 rows=500000 loops=1)
+                    Workers Planned: 2
+                    Workers Launched: 2
+                    Buffers: shared hit=114 read=103823
+                    ->  Sort  (cost=124316.30..124837.26 rows=208383 width=1559) (actual time=1456.840..1495.768 rows=166667 loops=3)
+                          Sort Key: ((((orders.data -> 'customer'::text) -> 'geo'::text) ->> 'country'::text))
+                          Sort Method: quicksort  Memory: 250235kB
+                          Buffers: shared hit=114 read=103823
+                          Worker 0:  Sort Method: quicksort  Memory: 273750kB
+                          Worker 1:  Sort Method: quicksort  Memory: 270903kB
+                          ->  Parallel Seq Scan on orders  (cost=0.00..105906.83 rows=208383 width=1559) (actual time=221.209..1066.267 rows=166667 loops=3)
+                                Buffers: shared read=103823
+              ->  Function Scan on jsonb_array_elements item  (cost=0.01..2.00 rows=33 width=32) (actual time=0.001..0.002 rows=3 loops=500000)
+                    Filter: (((value ->> 'price'::text))::numeric > '50'::numeric)
+                    Rows Removed by Filter: 0
+Planning:
+  Buffers: shared hit=189 read=34
+Planning Time: 7.053 ms
+JIT:
+  Functions: 17
+  Options: Inlining true, Optimization true, Expressions true, Deforming true
+  Timing: Generation 3.206 ms, Inlining 200.087 ms, Optimization 254.647 ms, Emission 207.296 ms, Total 665.235 ms
+Execution Time: 4873.257 ms
