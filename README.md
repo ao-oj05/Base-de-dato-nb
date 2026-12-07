@@ -85,7 +85,7 @@ docker compose --profile baseline down
 ```powershell
 .\run_pass.ps1 -Run 1 -Warmup 20 -Measure 90 -Cooldown 20 -Timeout 120
 ```
-*(En Linux/WSL2 se puede usar `bash run_benchmarks.sh all 1`).*
+`run_benchmarks.sh` usa por defecto el protocolo del playbook (`60/300/60 s`). La matriz principal se corrió con `run_pass.ps1` (`20/90/20 s`). Para reproducirla en bash: `WARMUP_SECS=20 MEASURE_SECS=90 COOLDOWN_SECS=20 bash run_benchmarks.sh all 1`.
 
 ### Paso 4: Orquestador nocturno (`noche.ps1`)
 Para completar pasadas adicionales con una hora límite de corte (`-Cutoff`):

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # run_benchmarks.sh — Automatización de la matriz completa de benchmark
-# MongoDB vs PostgreSQL JSONB — 36 celdas × 3 repeticiones
+# MongoDB vs PostgreSQL JSONB — 54 celdas (36 base; Q2 con 2 variantes) × 3 repeticiones
 # ==============================================================================
 # Uso:
 #   bash run_benchmarks.sh [baseline|medium|severe|all]
