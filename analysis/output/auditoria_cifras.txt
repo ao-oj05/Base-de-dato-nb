@@ -1,5 +1,5 @@
 === AUDITORÍA NUMÉRICA DEL REPORTE ===
-Total cifras únicas en prosa: 162
+Total cifras únicas en prosa: 165
 
 [OK]   0.0
 [OK]   0.0018
@@ -65,6 +65,7 @@ Total cifras únicas en prosa: 162
 [OK]   271
 [OK]   273
 [OK]   275
+[OK]   276
 [OK]   288.239
 [OK]   29,665.11
 [OK]   298.812
@@ -88,6 +89,7 @@ Total cifras únicas en prosa: 162
 [DERIVED] 4,873.3 -> 4873.257 ms redondeado a 1 decimal (pg_explain_q1_512MB_exploratorio.txt)
 [OK]   4.4
 [SPEC] 4096
+[OK]   414
 [OK]   416
 [OK]   422
 [OK]   423.29
@@ -111,6 +113,7 @@ Total cifras únicas en prosa: 162
 [OK]   55,768.42
 [OK]   569
 [OK]   584
+[OK]   585
 [OK]   588
 [OK]   6,502.7
 [OK]   6,502.725

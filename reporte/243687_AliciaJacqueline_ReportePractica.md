@@ -32,6 +32,7 @@
 - [7. Recomendaciones técnicas para despliegues documentales en la nube](#7-recomendaciones-técnicas-para-despliegues-documentales-en-la-nube)
 - [8. Limitaciones y desviaciones](#8-limitaciones-y-desviaciones)
 - [9. Corrida suplementaria sin swap](#9-corrida-suplementaria-sin-swap)
+- [Conclusiones](#conclusiones)
 - [Anexo A. Respuestas a las preguntas del revisor (Diapositiva 11)](#anexo-a-respuestas-a-las-preguntas-del-revisor-diapositiva-11)
 - [Anexo B. Comandos de reproducción](#anexo-b-comandos-de-reproducción)
 - [Anexo C. Cumplimiento contra el playbook](#anexo-c-cumplimiento-contra-el-playbook)
@@ -406,6 +407,14 @@ Ejecutada en archivo separado (`6 filas`, 2 celdas × 3 repeticiones, `validate_
 ### 9.5 Corrida suplementaria 3: `c=50` con swap (`PROFILE_C_SEVERE`, ventana `300 s`)
 
 - **Estado:** **no ejecutada: tiempo / bloqueo al levantar contenedores.** Al intentar iniciar `PROFILE_C_SEVERE` con `docker-compose.swap.yml` (`memswap_limit: 2048m`), el arranque de Docker Compose quedó bloqueado sin crear los contenedores (`20:29–20:39`), dejando menos de 9 minutos antes del corte duro de las `20:48` (insuficiente para una repetición de `60/300/60 s`). Por ello, no se generaron `results/suplementaria_con_swap_c50.csv` ni el registro de cgroup, se mantiene el entregable de la Fase A y la comparación controlada con/sin swap en `300 s` queda como trabajo futuro.
+
+---
+
+## Conclusiones
+
+1. **Rendimiento y escalado bajo contención (M1):** En agregaciones analíticas sin `LIMIT` (`Q1`), MongoDB `9.0.4` mostró menor latencia P99 que PostgreSQL `16.15` (`1,883.23 ms` vs `7,786.44 ms` en `Baseline c=1`; `3,046.29 ms` vs `11,395.58 ms` en `Severe c=1`) y sostuvo la carga en `Baseline c=50` (`75,279.56 ms`), mientras PostgreSQL `Q1 c=50` no completó consultas en `90 s`. En consultas *top-K* con `LIMIT 1000` (`Q2`), PostgreSQL `Q2_64MB c=1` alcanzó mayor *throughput* (`3.12 QPS` vs `1.88 QPS` de MongoDB `Q2_nodisk`), pero ambos motores sufrieron degradación severa al subir a `c=50`.
+2. **Gestión de buffers, *spill* y OOM (M2):** El cuello de botella principal de PostgreSQL `Q1` con `work_mem = 4 MB` fue el volcado masivo a disco temporal (`external merge Disk: 247,720 kB`, `spill_delta > 0` en todas las celdas de PG `Q1`), eliminado en reposo al elevar `work_mem` a `512 MB` (`-25.1 %` de tiempo). En `Q2` (`LIMIT 1000`), ambos motores resolvieron *top-N* en memoria (`0` spills). Al desactivar swap en `Severe` (`memswap_limit: 1024m`, `300 s`, `c=50`), PostgreSQL `Q1` alcanzó `962.66–962.85 MB` RSS y registró eventos `oom_kill` en `cgroup memory.events` (`16, 22, 17` en `3/3`, `restarts=0`), mientras MongoDB terminó en `timeout` (`669.31–724.13 MB` RSS, `oom_kill_delta = 0`).
+3. **Huella de CPU y memoria (M3):** En `Q1 Baseline c=1`, MongoDB consumió ~4.4× menos CPU por consulta que PostgreSQL (`1.78 s` vs `7.93 s`), mientras que en `Q2` la comparación depende de la normalización (`0.55–0.58 s/consulta` en MongoDB gracias al índice `IXSCAN` sobre `250,353` documentos frente a `0.92–0.96 s/consulta` en PostgreSQL con `Parallel Seq Scan` sobre `500,000` filas).
 
 ---
 
