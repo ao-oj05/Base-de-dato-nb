@@ -41,13 +41,18 @@ benchmark/
 ├── results/
 │   ├── results_<perfil>_r<N>.csv   # Resultados por perfil y pasada (14 columnas exactas)
 │   ├── results_<perfil>_r<N>_details.jsonl # Metadatos reales (settings, cpu_usage_seconds, spill_delta, oom)
-│   ├── measurements_consolidated.csv       # Consolidado de pasadas completas
-│   └── logs/                       # Planes de ejecución reales (explain / EXPLAIN ANALYZE BUFFERS)
+│   ├── measurements_consolidated.csv       # Consolidado de pasadas completas (162 filas, 90 s)
+│   ├── suplementaria_sin_swap.csv          # Corrida suplementaria severe sin swap (protocolo 60/300/60 s)
+│   ├── suplementaria_sin_swap_details.jsonl # Metadatos reales de la corrida suplementaria
+│   └── logs/                       # Planes de ejecución reales y evidencias docker inspect / spill / OOM
 ├── analysis/
+│   ├── make_spill_oom_log.py       # Extrae evidencia real de spill/OOM desde *_details.jsonl
 │   ├── report_generator.py         # Tablas por celda (mediana y min-max) y 5 figuras PNG
 │   └── output/                     # Gráficas PNG, tablas Markdown y auditoría numérica
+├── docs_internas/                  # Notas internas, checklist de entrega y resumen final
 └── reporte/
-    └── 243687_AliciaJacqueline_ReportePractica.md
+    ├── 243687_AliciaJacqueline_ReportePractica.md
+    └── 243687_AliciaJacqueline_ReportePractica.pdf
 ```
 
 ---

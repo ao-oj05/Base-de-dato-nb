@@ -19,6 +19,7 @@
 - [6. Interpretación y respuesta a M1, M2 y M3](#6-interpretación-y-respuesta-a-m1-m2-y-m3)
 - [7. Recomendaciones técnicas para despliegues documentales en la nube](#7-recomendaciones-técnicas-para-despliegues-documentales-en-la-nube)
 - [8. Limitaciones y desviaciones](#8-limitaciones-y-desviaciones)
+- [9. Corrida suplementaria sin swap](#9-corrida-suplementaria-sin-swap)
 - [Anexo A. Respuestas a las preguntas del revisor (Diapositiva 11)](#anexo-a-respuestas-a-las-preguntas-del-revisor-diapositiva-11)
 - [Anexo B. Comandos de reproducción](#anexo-b-comandos-de-reproducción)
 
@@ -40,8 +41,8 @@
 | ID | Nombre | CPUs (`NanoCpus`) | Memoria (`Memory`) | `MemorySwap` / `mem_swappiness` |
 |---|---|---|---|---|
 | `PROFILE_A_BASELINE` | Sin contención (Baseline) | `4.0` | `4096 MB` | `8589934592` bytes (8,192 MB = 2× RAM); `mem_swappiness` no aplica en cgroups v2 (ver §2 y §6) |
-| `PROFILE_B_MEDIUM` | Contención media | `2.0` | `2048 MB` | Por defecto Docker = 2× RAM; `mem_swappiness` no aplica en cgroups v2 |
-| `PROFILE_C_SEVERE` | Contención severa | `1.0` | `1024 MB` | Por defecto Docker = 2× RAM; `mem_swappiness` no aplica en cgroups v2 |
+| `PROFILE_B_MEDIUM` | Contención media | `2.0` | `2048 MB` | no verificado con `docker inspect`; `mem_swappiness` no aplica en cgroups v2 |
+| `PROFILE_C_SEVERE` | Contención severa | `1.0` | `1024 MB` | Matriz principal: no verificado con `docker inspect`; Corrida suplementaria (§9): `MemorySwap = 1073741824` bytes (1,024 MB, `memswap_limit: 1024m`, swap desactivado) |
 
 ### 1.3 Motores y configuración real (`*_details.jsonl`)
 
@@ -334,12 +335,42 @@ Todos los resultados de este reporte provienen de las corridas registradas en `r
 
 1. **Ventanas reducidas y sesgo de truncamiento:** Se utilizaron ventanas de `20s warmup / 90s medición / 20s cooldown` y `QUERY_TIMEOUT_S = 120s` en lugar de `60s / 300s / 60s` del playbook. En celdas saturadas donde pocas consultas terminan en 90 s (`< 100` muestras), `P99 ≈ máximo` y las latencias reportadas están **truncadas hacia abajo** (solo cuentan las consultas que alcanzaron a completar dentro de la ventana).
 2. **Swap activo en WSL2/Docker (`MemorySwap`):** `docker inspect` (`results/logs/docker_inspect_limits.txt`) mostró `MemorySwap = 8589934592` (2× RAM en Baseline) y WSL2 tiene `2.0G` de swap (`/dev/sdc`), lo que absorbió la presión de memoria sin disparar `OOMKilled` (`oom_kill_delta = 0`, ver `results/logs/spill_oom_evidence.log`).
-3. **Reintentos en la Pasada 2 (8 celdas con doble registro en `results_*_r2_details.jsonl`):** Durante la ejecución inicial de la Pasada 2, 8 celdas (`postgresql Baseline Q1 c=50`, `mongodb Medium Q1/Q2_nodisk/Q2_disk c=50`, `postgresql Medium Q1 c=10, c=50`, `mongodb Severe Q1/Q2_nodisk c=50`) terminaron con `status=error` (0 completadas en 90 s). Al relanzar `noche.ps1` (`results/noche.log`, `23:16:09`), `benchmark_runner.py` omitió las celdas `ok`/`spill` y reejecutó únicamente esas 8 celdas `error`: en el reintento `mongodb Medium Q2_nodisk` y `Q2_disk` (`c=50`) completaron (`status=ok`) y las otras 6 permanecieron en `error`. `consolidate.py` (`clean()`, `drop_duplicates(..., keep="first")` ordenado por no-error) conservó el registro `ok` en esas dos celdas y el primer `error` en las seis restantes.
-3. **Configuración real de PostgreSQL frente a `init_postgres.sql`:** `init_postgres.sql` declara `ALTER SYSTEM SET shared_buffers = '256MB'` y `work_mem = '64MB'`, pero en el volumen persistente `benchmark_postgres_data` `pg_settings` registró `shared_buffers = 16384` (128 MB) y `work_mem = 4096` (4 MB) porque `initdb` no se re-ejecuta sobre un volumen existente y `shared_buffers` requiere reinicio completo.
-4. **Fallos puntuales de telemetría en Prometheus:** En 17 corridas de MongoDB `Q1` (incluyendo `Medium/Severe c=1, 10`), `cpu_usage_seconds` devolvió `0.0` en `*_details.jsonl`; tanto su throttling como su huella M3 se marcaron como no medidos (`—` / `nan`).
-5. **Versiones e índices extra:** Se usó `mongo:latest` (`9.0.4`) y `postgres:16-alpine` (`16.15`) sin digest SHA-256; PostgreSQL incluye `idx_orders_order_id` y `idx_orders_gin` adicionales, y `idx_orders_timestamp` es B-Tree sobre texto.
-6. **Generador de carga en el mismo host y comparabilidad de RSS:** Los clientes Python (`c = 1, 10, 50`) corrieron en el mismo host Windows 11 / WSL2 que Docker; el RSS de WiredTiger y el de PostgreSQL miden distinta fracción de memoria.
-7. **Alcance de repeticiones (`results/ALCANCE.txt`):** Se completaron **3 pasadas completas (`[1, 2, 3]`)** con **162 filas consolidadas**, ventana real de **90 s** y validación **`VÁLIDO`** sin pasadas parciales excluidas.
+3. **Reintentos en la Pasada 2 (8 celdas con doble registro en `results_*_r2_details.jsonl`):** Según `results/*_details.jsonl` y `results/noche.log`, en la Pasada 2 quedaron registrados dos intentos para 8 celdas (`postgresql Baseline Q1 c=50`, `mongodb Medium Q1/Q2_nodisk/Q2_disk c=50`, `postgresql Medium Q1 c=10, c=50`, `mongodb Severe Q1/Q2_nodisk c=50`), habiendo terminado el primero con `status=error` (sin evidencia en el log sobre la causa específica más allá del estado `error` y `0` consultas completadas en 90 s). Al relanzar `run_pass.ps1 -Run 2` (`results/noche.log`, `23:16:09`), `benchmark_runner.py` omitió las celdas `ok`/`spill` y reejecutó únicamente esas 8 celdas `error`: en el segundo registro `mongodb Medium Q2_nodisk` y `Q2_disk` (`c=50`) pasaron a `status=ok` y las otras 6 permanecieron en `error`. `consolidate.py` (`clean()`, ordenando por no-error y aplicando `drop_duplicates(..., keep="first")`) conservó el registro `ok` en esas dos celdas y el primer `error` en las seis restantes.
+4. **Configuración real de PostgreSQL frente a `init_postgres.sql`:** `init_postgres.sql` declara `ALTER SYSTEM SET shared_buffers = '256MB'` y `work_mem = '64MB'`, pero en el volumen persistente `benchmark_postgres_data` `pg_settings` registró `shared_buffers = 16384` (128 MB) y `work_mem = 4096` (4 MB) porque `initdb` no se re-ejecuta sobre un volumen existente y `shared_buffers` requiere reinicio completo.
+5. **Fallos puntuales de telemetría en Prometheus:** En 17 corridas de MongoDB `Q1` (incluyendo `Medium/Severe c=1, 10`), `cpu_usage_seconds` devolvió `0.0` en `*_details.jsonl`; tanto su throttling como su huella M3 se marcaron como no medidos (`—` / `nan`).
+6. **Versiones e índices extra:** Se usó `mongo:latest` (`9.0.4`) y `postgres:16-alpine` (`16.15`) sin digest SHA-256; PostgreSQL incluye `idx_orders_order_id` y `idx_orders_gin` adicionales, y `idx_orders_timestamp` es B-Tree sobre texto.
+7. **Generador de carga en el mismo host y comparabilidad de RSS:** Los clientes Python (`c = 1, 10, 50`) corrieron en el mismo host Windows 11 / WSL2 que Docker; el RSS de WiredTiger y el de PostgreSQL miden distinta fracción de memoria.
+8. **Alcance de repeticiones (`results/ALCANCE.txt`):** En la matriz principal se completaron **3 pasadas completas (`[1, 2, 3]`)** con **162 filas consolidadas**, ventana real de **90 s** y validación **`VÁLIDO`** sin pasadas parciales excluidas. La corrida suplementaria sin swap (§9) se reporta en archivo separado (`results/suplementaria_sin_swap.csv`, protocolo `60/300/60 s`).
+
+---
+
+## 9. Corrida suplementaria sin swap
+
+> **Conjunto de datos separado:** Esta sección reporta una corrida suplementaria almacenada aparte en `results/suplementaria_sin_swap.csv` y `results/suplementaria_sin_swap_details.jsonl` (validada como **`VÁLIDO`** por `validate_csv.py --measure 300`, **12 filas**, 4 celdas × 3 repeticiones), sin mezclarse con `results/measurements_consolidated.csv` (162 filas, ventana `90 s`). Se ejecutó con el **protocolo completo del playbook (`60 s warmup / 300 s medición / 60 s cooldown`, `QUERY_TIMEOUT_S = 120 s`)**.
+
+### 9.1 Desactivación de swap y verificación (`docker inspect`)
+
+En `docker-compose.yml`, para los servicios `mongo_severe` y `postgres_severe`, se agregó `memswap_limit: 1024m` igual al límite de memoria (`memory: 1024m`), lo cual desactiva el uso de swap en el cgroup del contenedor. La verificación previa a la corrida (`results/logs/docker_inspect_severe_sin_swap.txt`) confirmó valores idénticos en ambos contenedores:
+
+- `/benchmark_mongo`: `Memory = 1073741824` bytes (1,024 MB), `MemorySwap = 1073741824` bytes, `NanoCpus = 1000000000` (1.0 CPU).
+- `/benchmark_postgres`: `Memory = 1073741824` bytes (1,024 MB), `MemorySwap = 1073741824` bytes, `NanoCpus = 1000000000` (1.0 CPU).
+
+### 9.2 Resultados por celda (mediana y mín–máx de 3 repeticiones, `PROFILE_C_SEVERE` sin swap)
+
+| Motor | Query | Concurrencia | Estado (`3 reps`) | QPS mediana (mín–máx) | P50 ms mediana (mín–máx) | P95 ms mediana (mín–máx) | P99 ms mediana (mín–máx) | Δ Throttling s mediana (mín–máx) | Max RSS MB mediana (mín–máx) | `spill_delta` | `oom_kill_delta` |
+|---|---|---:|---|---|---|---|---|---|---|---|---|
+| `mongodb` | `Q1` | `1` | `ok` (3/3) | `0.447` (`0.443–0.453`) | `2056.48` (`2025.39–2073.94`) | `3091.78` (`3042.99–3173.67`) | `3273.99` (`3193.51–3331.45`) | `60.04` (`56.77–62.59`) | `647.00` (`611.92–649.89`) | `0, 0, 0` | `0, 0, 0` |
+| `mongodb` | `Q1` | `10` | `ok` (3/3) | `0.267` (`0.267–0.267`) | `39091.69` (`38899.42–39296.57`) | `41005.51` (`40502.97–41209.61`) | `41578.93` (`41121.82–42842.85`) | `2854.91` (`2845.16–2886.15`) | `613.09` (`607.64–630.17`) | `0, 0, 0` | `0, 0, 0` |
+| `postgresql` | `Q1` | `1` | `spill` (3/3) | `0.090` (`0.090–0.093`) | `11061.19` (`10564.02–11222.64`) | `12410.32` (`11347.45–12446.00`) | `12560.72` (`11451.19–12707.43`) | `223.59` (`218.63–229.80`) | `79.70` (`79.51–79.71`) | `442, 429, 429` | `0, 0, 0` |
+| `postgresql` | `Q1` | `10` | `timeout` (3/3) | `0.000` (`0.000–0.000`) | `—` | `—` | `—` | `3243.59` (`3186.85–3367.54`) | `422.36` (`422.29–423.29`) | `94, 84, 93` | `0, 0, 0` |
+
+- **Celdas del grupo (b) (`mongodb Q2_nodisk` y `postgresql Q2_4MB`, `PROFILE_C_SEVERE` sin swap, `c=10`, 3 repeticiones):** **no ejecutada: tiempo** (se alcanzó el corte duro de las `17:45` antes de poder iniciar el bloque de 1.5 h).
+
+### 9.3 Comparación frente a la matriz principal en M2 y KPI `oom_killed`
+
+- **KPI `oom_kill_delta` (`0` en las 12 corridas):** Incluso con swap desactivado (`MemorySwap = Memory = 1,024 MB`), no se registró ningún evento `oom_kill_delta > 0` ni `OOMKilled` en ninguno de los dos motores. La razón observada en `suplementaria_sin_swap.csv` es que `max_rss_mb` permaneció por debajo del límite de `1,024 MB`: MongoDB alcanzó un máximo de `649.89 MB` (`c=1`) y `630.17 MB` (`c=10`), mientras PostgreSQL alcanzó `79.71 MB` (`c=1`) y `423.29 MB` (`c=10`).
+- **M2 (gestión de buffers y separación spill vs timeout):** En PostgreSQL `Q1`, `work_mem = 4 MB` sigue provocando volcado masivo a disco temporal (`spill_delta = 429–442` en `c=1`; `84–94` en `c=10`). La diferencia clave frente a la matriz principal (`90 s`) aparece en `postgresql Q1 c=10`: con ventana de `90 s` la corrida terminaba sin consultas completadas como `status=error`, mientras que con la ventana completa de `300 s` y `QUERY_TIMEOUT_S = 120 s`, las 20 consultas lanzadas por repetición expiraron por timeout individual (`n_timeout = 20`, `n_ok = 0`) y quedaron clasificadas con precisión como `status=timeout`.
+- **Recuperación de telemetría CFS en MongoDB `Severe Q1`:** A diferencia de la matriz principal (donde 17 corridas de MongoDB `Q1` registraron `cpu_usage_seconds = 0.0`), en las 12 corridas suplementarias de `300 s` Prometheus reportó `cpu_usage_seconds > 0` (`288.239–300.486 s`), permitiendo medir el throttling real en `MongoDB Severe Q1`: `60.043 s` en `c=1` y `2,854.907 s` en `c=10` (frente a `223.587 s` y `3,243.594 s` en PostgreSQL `Q1`).
 
 ---
 
@@ -350,7 +381,7 @@ Todos los resultados de este reporte provienen de las corridas registradas en `r
 | **1. ¿El baseline es comparable?** | Sí. Mismo dataset `orders.json` (`500,000` docs, `seed=42`), mismas consultas Q1/Q2 (`payment.totals.final_total`) e idénticos límites cgroups v2 (`4 CPU / 4096 MB` verificados en `docker_limits_real`, §1–§2). |
 | **2. ¿Las latencias son P50/P95/P99 o solo promedios?** | P50, P95 y P99 exactos sobre consultas completadas en Tabla 1 (`tabla_resultados_por_celda.md`); las celdas sin consultas completadas quedan como `—` y se reportan aparte en Tabla 2. |
 | **3. ¿Hubo throttling CFS? ¿Cuántos segundos?** | Sí. Medido como delta por ventana de 90 s (Tabla 1 y Figura 2): desde `0.00 s` en Baseline `c=1` hasta `1,579.77 s` en MongoDB Severe `Q1 c=50` y `1,519.39 s` en PostgreSQL Severe `Q1 c=50`. |
-| **4. ¿Spill a disco o OOM? ¿En qué perfil y concurrencia?** | Spill real detectado por `temp_files` (`spill_delta > 0` en `results_*_details.jsonl`) en **todas las celdas de PostgreSQL `Q1`** (Baseline `c=1,10,50`, Medium `c=1,10,50`, Severe `c=1,10,50`, Tabla 2); `0` spills en `Q2`; `oom_kill_delta = 0` por presencia de swap en WSL2 (`MemorySwap = 2×`). |
+| **4. ¿Spill a disco o OOM? ¿En qué perfil y concurrencia?** | Spill real detectado por `temp_files` (`spill_delta > 0` en `results_*_details.jsonl`) en **todas las celdas de PostgreSQL `Q1`** (Baseline `c=1,10,50`, Medium `c=1,10,50`, Severe `c=1,10,50`, Tabla 2); `0` spills en `Q2`; `oom_kill_delta = 0` en la matriz principal (con swap en WSL2) y también `0` en la corrida suplementaria `Severe` sin swap (§9, `max_rss_mb` pico `649.89 MB` en Mongo y `423.29 MB` en PG < `1,024 MB`). |
 | **5. ¿Cuántas repeticiones y cómo se resume?** | 3 repeticiones completas (`pasadas 1, 2, 3`; 162 filas), resumidas por celda mediante **mediana y mín–máx** en Tabla 1 y Figura 1. |
 | **6. ¿El plan de ejecución respalda el cuello de botella?** | Sí. `results/logs/pg_explain_q1.txt` muestra `external merge Disk: 247,720 kB` y sobreestimación de `16.5M` filas (resuelto en el exploratorio `pg_explain_q1_512MB_exploratorio.txt` con `quicksort`); `pg_explain_q2_4MB.txt` muestra `top-N heapsort (275 kB)` sin spill; `mongo_explain_q2.json` muestra `IXSCAN` sobre `250,353` docs (§5). |
 
