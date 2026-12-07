@@ -31,7 +31,6 @@ Total cifras únicas en prosa: 161
 [OK]   100
 [SPEC] 1000
 [OK]   1000000000
-[SPEC] 1024
 [OK]   103
 [OK]   103823
 [OK]   1073741824
@@ -77,6 +76,7 @@ Total cifras únicas en prosa: 161
 [OK]   300.486
 [OK]   304
 [OK]   304.447
+[OK]   3228
 [OK]   334
 [OK]   353
 [OK]   357
