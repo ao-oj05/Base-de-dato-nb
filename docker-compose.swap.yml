@@ -1,0 +1,6 @@
+# Override para corrida suplementaria 3 CON swap por defecto (2x RAM = 2048m) en perfil severe
+services:
+  mongo_severe:
+    memswap_limit: 2048m
+  postgres_severe:
+    memswap_limit: 2048m

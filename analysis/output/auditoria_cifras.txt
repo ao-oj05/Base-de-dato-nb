@@ -1,5 +1,5 @@
 === AUDITORÍA NUMÉRICA DEL REPORTE ===
-Total cifras únicas en prosa: 161
+Total cifras únicas en prosa: 162
 
 [OK]   0.0
 [OK]   0.0018
@@ -152,6 +152,7 @@ Total cifras únicas en prosa: 161
 [OK]   9.2
 [OK]   9.3
 [DERIVED] 9.4 -> (2060.36 - 1883.23) / 1883.23 * 100 = +9.4%
+[OK]   9.5
 [OK]   903
 [OK]   909
 [OK]   921.69

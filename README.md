@@ -1,6 +1,6 @@
 # Benchmark: MongoDB vs PostgreSQL JSONB bajo contención de CPU y Memoria (cgroups v2)
 
-Suite experimental y de análisis para la materia **IT2iD Bases de Datos en la Nube** (Universidad Politécnica de Chiapas, 7.º A).
+Suite experimental y de análisis para la materia **IT2iD Bases de Datos en la Nube** (Universidad Politécnica de Chiapas, 7.º A). Ver historial de cambios en [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 

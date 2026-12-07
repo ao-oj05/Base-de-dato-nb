@@ -35,6 +35,7 @@
 - [Anexo A. Respuestas a las preguntas del revisor (Diapositiva 11)](#anexo-a-respuestas-a-las-preguntas-del-revisor-diapositiva-11)
 - [Anexo B. Comandos de reproducción](#anexo-b-comandos-de-reproducción)
 - [Anexo C. Cumplimiento contra el playbook](#anexo-c-cumplimiento-contra-el-playbook)
+- [Anexo D. Historial de revisiones](#anexo-d-historial-de-revisiones)
 
 ---
 
@@ -354,6 +355,7 @@ Todos los resultados de este reporte provienen de las corridas registradas en `r
 6. **Versiones e índices extra:** Se usó `mongo:latest` (`9.0.4`) y `postgres:16-alpine` (`16.15`) sin digest SHA-256; PostgreSQL incluye `idx_orders_order_id` y `idx_orders_gin` adicionales, y `idx_orders_timestamp` es B-Tree sobre texto.
 7. **Generador de carga en el mismo host y comparabilidad de RSS:** Los clientes Python (`c = 1, 10, 50`) corrieron en el mismo host Windows 11 / WSL2 que Docker; el RSS de WiredTiger y el de PostgreSQL miden distinta fracción de memoria.
 8. **Alcance de repeticiones (`results/ALCANCE.txt`):** En la matriz principal se completaron **3 pasadas completas (`[1, 2, 3]`)** con **162 filas consolidadas**, ventana real de **90 s** y validación **`VÁLIDO`** sin pasadas parciales excluidas. La corrida suplementaria sin swap (§9) se reporta en archivo separado (`results/suplementaria_sin_swap.csv`, protocolo `60/300/60 s`).
+9. **Evolución del ejecutor (`benchmark_runner.py`):** Una versión anterior de `benchmark_runner.py` (commits previos a `eb4c9d6`) registraba filas de OOM con valores fijos en lugar de mediciones. Fue reemplazada por detección real (`cgroup memory.events`, `pg_stat_database`), validada con `validate_csv.py`; todos los resultados de este reporte provienen del ejecutor corregido. El historial de git conserva ese cambio.
 
 ---
 
@@ -398,6 +400,10 @@ Ejecutada en archivo separado (`6 filas`, 2 celdas × 3 repeticiones, `validate_
 - **Nota sobre `spill_delta` y `disk_spill` en `PG Q1 c=50`:** `spill_delta` (`-3228, 0, 0`) no es medible porque los contadores de `pg_stat_database` se reiniciaron tras el OOM; por ello, `disk_spill=False` en esas 3 filas del CSV no es confiable.
 - **Conclusión directa de §9.4:** Con swap desactivado (`MemorySwap == Memory == 1,024 MB`) y `c=50` en `Q1`, **PostgreSQL registró eventos `oom_kill` en `cgroup memory.events` que mataron procesos de PostgreSQL (`oom_kill_delta = 16, 22, 17`, `restarts=0`, el contenedor no se reinició; `588–763` conexiones cerradas por consulta, `status=oom` en 3/3)** al alcanzar `962.77 MB` de RSS, mientras **MongoDB no sufrió OOM (`oom_kill_delta = 0`, `status=timeout` en 3/3)** al mantener su RSS en `669.31–724.13 MB`. No quedaron celdas pendientes en esta segunda corrida suplementaria.
 
+### 9.5 Corrida suplementaria 3: `c=50` con swap (`PROFILE_C_SEVERE`, ventana `300 s`)
+
+- **Estado:** **no ejecutada: tiempo / bloqueo al levantar contenedores.** Al intentar iniciar `PROFILE_C_SEVERE` con `docker-compose.swap.yml` (`memswap_limit: 2048m`), el arranque de Docker Compose quedó bloqueado sin crear los contenedores (`20:29–20:39`), dejando menos de 9 minutos antes del corte duro de las `20:48` (insuficiente para una repetición de `60/300/60 s`). Por ello, no se generaron `results/suplementaria_con_swap_c50.csv` ni el registro de cgroup, se mantiene el entregable de la Fase A y la comparación controlada con/sin swap en `300 s` queda como trabajo futuro.
+
 ---
 
 ## Anexo A. Respuestas a las preguntas del revisor (Diapositiva 11)
@@ -433,10 +439,10 @@ python analysis/report_generator.py --input results/measurements_consolidated.cs
 | Requisito del playbook | Estado | Evidencia en el repositorio |
 |---|---|---|
 | **§8.1 — Repositorio de código reproducible** | **Cumple** | `docker-compose.yml`, `synthetic_data_generator.py`, `db_loader.py`, `benchmark_runner.py`, `queries/`, `run_pass.ps1`, `noche.ps1` |
-| **§8.2 — CSV de 14 columnas exactas** | **Cumple** | `results/measurements_consolidated.csv`, `results/suplementaria_sin_swap.csv`, `results/suplementaria_sin_swap_c50.csv` (todos `VÁLIDO` con `validate_csv.py`) |
-| **§8.3 — Reporte con 7 secciones en orden** | **Cumple** | `reporte/243687_AliciaJacqueline_ReportePractica.md` y `.pdf` (§1–§7 + §8–§9 + Anexos A–C) |
-| **Protocolo `60/300/60 s`** | **Parcial** | Matriz principal con `20/90/20 s`; protocolo completo `60/300/60 s` aplicado en las corridas suplementarias §9 (`suplementaria_sin_swap*.csv`) |
-| **Swap / `mem_swappiness: 0`** | **Parcial** | `mem_swappiness` no aplica en cgroups v2; swap desactivado con `memswap_limit: 1024m` solo en `Severe` suplementaria (`docker_inspect_severe_sin_swap*.txt`) |
+| **§8.2 — CSV de 14 columnas exactas** | **Cumple** | `measurements_consolidated.csv` (162 filas, `--measure 90`: `VÁLIDO`), `suplementaria_sin_swap.csv` (12 filas, `--measure 300`: `VÁLIDO`), `suplementaria_sin_swap_c50.csv` (6 filas, `--measure 300`: `VÁLIDO`); `suplementaria_con_swap_c50.csv` no ejecutada (§9.5) |
+| **§8.3 — Reporte con 7 secciones en orden** | **Cumple** | `reporte/243687_AliciaJacqueline_ReportePractica.md` y `.pdf` (§1–§7 + §8–§9 + Anexos A–D) |
+| **Protocolo `60/300/60 s`** | **Parcial** | Matriz principal con `20/90/20 s`; protocolo completo `60/300/60 s` aplicado en las corridas suplementarias §9 (`suplementaria_sin_swap.csv` y `suplementaria_sin_swap_c50.csv`) |
+| **Swap / `mem_swappiness: 0`** | **Parcial** | `mem_swappiness` no aplica en cgroups v2; swap desactivado (`memswap_limit: 1024m`) en `Severe` sin swap (`docker_inspect_severe_sin_swap*.txt`); corrida `c=50` con swap (`docker-compose.swap.yml`) no ejecutada (§9.5) |
 | **Índices exactos** | **Parcial** | `queries/` idénticas al runner; PostgreSQL incluye índices extra `idx_orders_order_id` e `idx_orders_gin` (`init_postgres.sql`, §8) |
 | **Versión PostgreSQL / imágenes fijadas** | **Parcial** | `postgres:16-alpine` (`16.15`) y `mongo:latest` (`9.0.4`) sin digest SHA-256; `shared_buffers = 128 MB` / `work_mem = 4 MB` en `pg_settings` (§1.3 y §8) |
 | **KPIs (M1, M2, M3, throttling, RSS, spill, OOM)** | **Parcial** | Completos en matriz principal salvo 17 corridas MongoDB `Q1` con `cpu_usage_seconds = 0.0` (excluidas); recuperados en §9 (`300 s`) |
@@ -445,3 +451,16 @@ python analysis/report_generator.py --input results/measurements_consolidated.cs
 | **Diap. 10 — Evidencia (CSV + logs + reporte)** | **Cumple** | CSVs validados, `*_details.jsonl`, `results/logs/*` y reporte PDF |
 | **Diap. 11 — 6 preguntas del revisor** | **Cumple** | Anexo A del reporte con enlaces a Tablas 1–3, Figuras 1–5, §9 y `results/logs/*` |
 | **Diap. 13 — Celda piloto validada** | **Cumple** | `results/piloto.csv` (`VÁLIDO`, `--measure 30`) y `results/piloto_details.jsonl` |
+
+---
+
+## Anexo D. Historial de revisiones
+
+1. **Ejecutor corregido (`benchmark_runner.py` v2):** detección real de OOM y *spill* (`cgroup memory.events`, `pg_stat_database`), sin valores fijos.
+2. **Matriz principal re-ejecutada:** 3 pasadas completas (`162` filas) consolidadas y validadas con `validate_csv.py --measure 90`.
+3. **Evidencia agregada:** `*_details.jsonl`, planes de ejecución (`explain` / `EXPLAIN ANALYZE`), `docker inspect`, piloto (`piloto.csv`) y `spill_oom_evidence.log`.
+4. **Corridas suplementarias (`60/300/60 s`):** sin swap `c=1, 10` (`12` filas) y `c=50` (`6` filas, `oom` en PostgreSQL); con swap `c=50` no ejecutada por bloqueo al levantar contenedores (§9.5).
+5. **Corrección sobre swap y `spill_delta`:** afirmaciones ajustadas a lo respaldado por los datos (`spill_delta` de PG `c=50` marcado como no medible tras OOM).
+6. **Documentación y cumplimiento:** agregados Resumen ejecutivo, Anexo C de cumplimiento y este historial.
+
+Versión final: etiqueta `v1.0-entrega` del repositorio.
