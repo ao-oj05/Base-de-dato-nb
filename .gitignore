@@ -14,3 +14,6 @@ venv/
 # Docker / OS
 .DS_Store
 Thumbs.db
+
+# PDF de entrega (se entrega en Classroom)
+*.pdf
