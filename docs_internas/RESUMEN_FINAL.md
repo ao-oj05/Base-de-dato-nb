@@ -2,11 +2,12 @@
 
 **Fecha:** 2026-12-06  
 **Repositorio:** `ao-oj05/Base-de-dato-nb` (rama `main`)  
-**Commit de reporte/PDF/datos:** `cf1b2a8` *(seguido por el commit de `docker_inspect_severe_sin_swap_c50.txt` UTF-8 y el commit de este `RESUMEN_FINAL.md`)*
+**Commit etiquetado como `v1.0-entrega`:** `ed76547`  
+*(Seguido por el commit de actualización de este `RESUMEN_FINAL.md`, sin mover la etiqueta `v1.0-entrega`.)*
 
 ---
 
-## 1. Resultados de `validate_csv.py` (los 3 CSV)
+## 1. Resultados de `validate_csv.py` (todos los CSV generados)
 
 1. **Matriz principal (`results/measurements_consolidated.csv`, ventana `90 s`):**
    ```text
@@ -29,40 +30,31 @@
    {'oom': 3, 'timeout': 3}
    RESULTADO: VÁLIDO
    ```
+4. **Corrida suplementaria 3 con swap (`results/suplementaria_con_swap_c50.csv`):**
+   - **No ejecutada:** el arranque de `PROFILE_C_SEVERE` con `docker-compose.swap.yml` (`memswap_limit: 2048m`) quedó bloqueado (`20:29–20:39`) sin levantar los contenedores, dejando menos de 9 minutos antes del corte duro de las `20:48`. Documentado en §9.5 y Anexo C.
 
 ---
 
 ## 2. Qué quedó hecho
 
-- **Fase 1 (evidencia y limpieza):**
-  - `results/logs/docker_inspect_limits.txt` (límites reales Baseline).
-  - `analysis/make_spill_oom_log.py` y `results/logs/spill_oom_evidence.log`.
-  - `results/piloto.csv` (`VÁLIDO`, `--measure 30`) y `results/piloto_details.jsonl`.
-  - Comentarios corregidos en `queries/mongo_q1_unwind.js` y `queries/pg_q1_jsonb.sql` (`3 ítems / ~1.5M`).
-  - Documentos internos movidos a `docs_internas/`.
-- **Fase 2 — Corrida suplementaria 1 (`PROFILE_C_SEVERE` sin swap, `Q1 c=1, 10`, `60/300/60 s`):**
-  - `docker-compose.yml` actualizado con `memswap_limit: 1024m` en `mongo_severe` y `postgres_severe`.
-  - `results/logs/docker_inspect_severe_sin_swap.txt` (`Memory = MemorySwap = 1073741824` bytes).
-  - `results/suplementaria_sin_swap.csv` y `_details.jsonl`: 12 filas (`ok: 6, spill: 3, timeout: 3`, `oom_kill_delta = 0`).
-- **Fase 2 — Corrida suplementaria 2 (`PROFILE_C_SEVERE` sin swap, `Q1 c=50`, `60/300/60 s`):**
-  - `results/logs/docker_inspect_severe_sin_swap_c50.txt` (UTF-8 con encabezado y `Memory = MemorySwap = 1073741824` bytes).
-  - `results/suplementaria_sin_swap_c50.csv` y `_details.jsonl`: 6 filas (`postgresql Q1 c=50`: **`status=oom` 3/3**, `oom_kill_delta = 16, 22, 17`, `max_rss_mb = 962.66–962.85 MB`; `mongodb Q1 c=50`: **`status=timeout` 3/3**, `oom_kill_delta = 0`, `max_rss_mb = 669.31–724.13 MB`).
-- **Reporte, PDF y documentación:**
-  - `reporte/243687_AliciaJacqueline_ReportePractica.md` actualizado: contradicción sobre el swap corregida a hipótesis no demostrada (§2, §6, §7, §8, Anexo A), P99 fiable en §9.2 y nota de ventanas `300 s` vs `90 s`, nueva **§9.4 Corrida suplementaria 2: `c=50` sin swap**, y actualización de §9.3 y Anexo A.
-  - Auditoría numérica (`analysis/output/auditoria_cifras.txt`): `pendientes: 0`.
-  - PDF regenerado (`2212.0 KB`) en `reporte/`, raíz de `benchmark/` y raíz del workspace.
-  - `README.md` y `ENTREGA_CHECKLIST.md` actualizados.
+- **Fase 1:** `docker_inspect_limits.txt`, `make_spill_oom_log.py`, `spill_oom_evidence.log`, `piloto.csv` (`VÁLIDO`) + `piloto_details.jsonl`, limpieza de comentarios en `queries/` y movimiento de docs internas a `docs_internas/`.
+- **Fase 2 — Suplementaria 1 (`PROFILE_C_SEVERE` sin swap, `Q1 c=1, 10`, `60/300/60 s`):** `memswap_limit: 1024m`, `docker_inspect_severe_sin_swap.txt`, `suplementaria_sin_swap.csv` (12 filas, `VÁLIDO`).
+- **Fase 2 — Suplementaria 2 (`PROFILE_C_SEVERE` sin swap, `Q1 c=50`, `60/300/60 s`):** `docker_inspect_severe_sin_swap_c50.txt` (UTF-8), `suplementaria_sin_swap_c50.csv` (6 filas, `VÁLIDO`: PostgreSQL `status=oom` 3/3 con `oom_kill_delta = 16, 22, 17` en `cgroup memory.events`, `restarts=0`, `588–763` conexiones cerradas; MongoDB `status=timeout` 3/3).
+- **Fase A & C — Reporte final, PDF, auditoría, changelog y etiqueta:**
+  - `reporte/243687_AliciaJacqueline_ReportePractica.md` y `.pdf` (`2388.3 KB`, en `reporte/`, `benchmark/` y raíz del workspace): incluye **Resumen ejecutivo**, §1–§9 (con §9.4 y §9.5), **Anexo A**, **Anexo B**, **Anexo C** (cumplimiento contra el playbook) y **Anexo D** (historial de revisiones).
+  - Correcciones de consistencia: sin contradicciones sobre el swap (`grep "absorbi|tampoco|OOMKilled real"` = 0 coincidencias); `spill_delta` de PG `c=50` sin swap marcado como no medible tras OOM; punto 9 de §8 sobre el ejecutor previo a `eb4c9d6`.
+  - `CHANGELOG.md` creado en la raíz del repo y enlazado desde `README.md`.
+  - `analysis/output/auditoria_cifras.txt`: **`pendientes: 0`**.
+  - Etiqueta **`v1.0-entrega`** creada y subida sobre `ed76547`.
 
 ---
 
 ## 3. Qué no se pudo hacer y por qué
 
-1. **Grupo (b) original de la corrida suplementaria (`mongodb Q2_nodisk` y `postgresql Q2_4MB`, `severe` sin swap, `c=10`):**
-   - **No ejecutada: tiempo.** El equipo estuvo suspendido de `15:09` a `17:59`, superando el corte duro de las `17:45`. Además, `Q2` con `LIMIT 1000` usa *top-N* en memoria (`275 kB` en PostgreSQL) y no estresa memoria, por lo que se priorizó `c=50` de `Q1` en la corrida suplementaria 2 (§9.2 y §9.4).
-2. **`docker inspect` de los perfiles `medium` y `severe` con swap por defecto (matriz principal):**
-   - No capturado para no interrumpir las corridas suplementarias; documentado en §1.2 como `no verificado con docker inspect`.
-3. **Verificación de matrícula (`243687` vs `2436874`):**
-   - Se mantuvo `243687` en el reporte y nombres de archivo. Confirmar antes de entregar en plataforma si corresponde `243687` o `2436874`.
+1. **Grupo (b) original (`mongodb Q2_nodisk` y `postgresql Q2_4MB`, `severe` sin swap, `c=10`):** **no ejecutada: tiempo** (suspensión del equipo de `15:09` a `17:59`, corte duro `17:45`; `Q2` con `LIMIT 1000` usa *top-N* de `275 kB` y no estresa memoria).
+2. **Corrida suplementaria 3 con swap (`postgresql Q1 c=50`, `docker-compose.swap.yml`):** **no ejecutada: bloqueo de arranque Docker / tiempo** (`20:29–20:39`, insuficiente antes del corte duro de `20:48`).
+3. **`docker inspect` de `medium` y `severe` con swap por defecto (matriz principal):** no capturado para no interrumpir corridas en curso; marcado como `no verificado con docker inspect` en §1.2.
+4. **Matrícula (`243687` vs `2436874`):** se conservó `243687` en el reporte y nombres de archivo. Verificar antes de entregar en plataforma.
 
 ---
 
