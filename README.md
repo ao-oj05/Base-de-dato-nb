@@ -42,8 +42,10 @@ benchmark/
 │   ├── results_<perfil>_r<N>.csv   # Resultados por perfil y pasada (14 columnas exactas)
 │   ├── results_<perfil>_r<N>_details.jsonl # Metadatos reales (settings, cpu_usage_seconds, spill_delta, oom)
 │   ├── measurements_consolidated.csv       # Consolidado de pasadas completas (162 filas, 90 s)
-│   ├── suplementaria_sin_swap.csv          # Corrida suplementaria severe sin swap (protocolo 60/300/60 s)
-│   ├── suplementaria_sin_swap_details.jsonl # Metadatos reales de la corrida suplementaria
+│   ├── suplementaria_sin_swap.csv          # Corrida suplementaria 1 severe sin swap (Q1 c=1,10, 60/300/60 s)
+│   ├── suplementaria_sin_swap_details.jsonl # Metadatos reales de la corrida suplementaria 1
+│   ├── suplementaria_sin_swap_c50.csv      # Corrida suplementaria 2 severe sin swap (Q1 c=50, 60/300/60 s)
+│   ├── suplementaria_sin_swap_c50_details.jsonl # Metadatos reales de la corrida suplementaria 2 (OOM en PG)
 │   └── logs/                       # Planes de ejecución reales y evidencias docker inspect / spill / OOM
 ├── analysis/
 │   ├── make_spill_oom_log.py       # Extrae evidencia real de spill/OOM desde *_details.jsonl

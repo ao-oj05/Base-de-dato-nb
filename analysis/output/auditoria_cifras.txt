@@ -1,5 +1,5 @@
 === AUDITORÍA NUMÉRICA DEL REPORTE ===
-Total cifras únicas en prosa: 159
+Total cifras únicas en prosa: 161
 
 [OK]   0.0
 [OK]   0.0018
@@ -26,7 +26,6 @@ Total cifras únicas en prosa: 159
 [OK]   1.1
 [OK]   1.2
 [OK]   1.3
-[OK]   1.5
 [OK]   1.78
 [OK]   1.88
 [OK]   100
@@ -49,10 +48,8 @@ Total cifras únicas en prosa: 159
 [SPEC] 170
 [OK]   171
 [OK]   2,060.36
-[OK]   2,854.907
 [SPEC] 2.0
 [SPEC] 2026
-[OK]   223.587
 [OK]   231791
 [OK]   232
 [OK]   232077
@@ -71,11 +68,12 @@ Total cifras únicas en prosa: 159
 [OK]   275
 [OK]   288.239
 [OK]   29,665.11
+[OK]   298.812
 [OK]   3,046.29
-[OK]   3,243.594
 [OK]   3,585.72
 [OK]   3.12
 [SPEC] 300
+[OK]   300.409
 [OK]   300.486
 [OK]   304
 [OK]   304.447
@@ -113,15 +111,15 @@ Total cifras únicas en prosa: 159
 [OK]   55,768.42
 [OK]   569
 [OK]   584
+[OK]   588
 [OK]   6,502.7
 [OK]   6,502.725
 [OK]   6,837.19
-[OK]   60.043
 [DERIVED] 61.8 -> (3046.29 - 1883.23) / 1883.23 * 100 = +61.8%
 [OK]   62,232.78
-[OK]   630.17
 [OK]   631
 [OK]   649.89
+[OK]   669.31
 [OK]   671
 [OK]   689
 [OK]   7,384.59
@@ -132,15 +130,16 @@ Total cifras únicas en prosa: 159
 [OK]   702
 [OK]   7036.04
 [OK]   720
+[OK]   724.13
 [OK]   727
 [OK]   736
 [OK]   75,279.56
 [OK]   750
 [OK]   754
+[OK]   763
 [OK]   77.53
 [OK]   78.59
 [OK]   786.87
-[OK]   79.71
 [OK]   8,682.32
 [OK]   823
 [OK]   83,040.54
@@ -160,5 +159,8 @@ Total cifras únicas en prosa: 159
 [OK]   927
 [OK]   936
 [OK]   9506.63
+[OK]   962.66
+[OK]   962.77
+[OK]   962.85
 
 Pendientes sin coincidencia directa: 0 -> []
